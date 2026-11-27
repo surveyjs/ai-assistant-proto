@@ -1,0 +1,30 @@
+{
+  "name": "ai-assistant-proto",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Survey Creator AI assistant PROTO: Creator AI protocol 1.0 with a thin Next.js server",
+  "scripts": {
+    "dev": "next dev -p 3010",
+    "build": "next build",
+    "start": "next start -p 3010",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "next": "15.5.29",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "survey-core": "file:../../LibAI2/survey-library/packages/survey-core/build",
+    "survey-creator-core": "file:../../LibAI2/survey-creator/packages/survey-creator-core/build",
+    "survey-creator-react": "file:../../LibAI2/survey-creator/packages/survey-creator-react/build",
+    "survey-react-ui": "file:../../LibAI2/survey-library/packages/survey-react-ui/build"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "jsdom": "^25.0.1",
+    "typescript": "^5",
+    "vitest": "^3"
+  }
+}
