@@ -9,7 +9,7 @@ for (const k of ["window", "document", "navigator", "HTMLElement", "Element", "N
 }
 if (!globalThis.requestAnimationFrame) globalThis.requestAnimationFrame = (f) => setTimeout(f, 0);
 
-const { SurveyCreatorModel, AIProtocolEngine, AIStepClient, openAIChat } = await import("survey-creator-core");
+const { SurveyCreatorModel, AIChatModel, AIProtocolEngine, AIStepClient, openAIChat } = await import("survey-creator-core");
 const { sampleSurvey } = await import("./sample-survey.mjs");
 
 const args = process.argv.slice(2);
@@ -72,11 +72,47 @@ async function runScenario(s) {
   return { name: s.name, pass, outcome, steps: steps.length, ms: Date.now() - started, detail };
 }
 
-let failed = 0;
-for (const s of scenarios.filter(x => !only || x.name.includes(only))) {
-  const r = await runScenario(s);
-  if (!r.pass) failed++;
-  console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.name.padEnd(12)} ${r.outcome.padEnd(20)} steps=${r.steps} ${String(r.ms).padStart(6)}ms  ${String(r.detail || "").replace(/\s+/g, " ").substring(0, 220)}`);
+// The toolbar's survey assistant (contextType "survey", apply mode): check(survey) inspects the survey after the request.
+const q = (survey, name) => survey.getQuestionByName(name) || survey.getAllQuestions(false, true).find(x => x.name === name);
+const surveyScenarios = [
+  { name: "s:add", turns: ["add an e-mail question after age"], check: s => !!q(s, "email") && s.getPageByName("about").elements.map(e => e.name).indexOf("email") === 2 },
+  { name: "s:add-page", turns: ["add a page Contact with name, email and phone"], check: s => s.pages.length === 3 && s.pages[2].elements.length === 3 },
+  { name: "s:required", turns: ["make income and householdIncome required"], check: s => q(s, "income").isRequired && q(s, "householdIncome").isRequired },
+  { name: "s:logic", turns: ["show comments only if pets is Dog"], check: s => q(s, "comments").visibleIf === "{pets} contains 'Dog'" },
+  { name: "s:panel-logic", turns: ["show kidName only if kidAge is above 2"], check: s => s.getQuestionByName("kids").template.getQuestionByName("kidName").visibleIf === "{panel.kidAge} > 2" },
+  { name: "s:retry", turns: ["show comments only if employment is Student (demo retry)"], check: s => q(s, "comments").visibleIf === "{employment} = 'student'" },
+  { name: "s:trigger", turns: ["complete the survey early if country is Other"], check: s => s.triggers.length === 2 && s.triggers[1].expression === "{country} = 'other'" },
+  { name: "s:move", turns: ["move comments after country"], check: s => s.getPageByName("about").elements.map(e => e.name).indexOf("comments") === 3 },
+  { name: "s:rename", turns: ["rename hasKids to hasChildren"], check: s => !!q(s, "hasChildren") && q(s, "kids").visibleIf === "{hasChildren} = true" },
+  { name: "s:remove", turns: ["remove petDetails"], check: s => !q(s, "petDetails") },
+  { name: "s:translate", turns: ["translate the survey into German"], check: s => q(s, "age").locTitle.getLocaleText("de") === "Ihr Alter" && q(s, "country").choices[1].locText.getLocaleText("de") === "Deutschland" },
+  { name: "s:explain", turns: ["explain the logic of this survey"], expect: "explanation", check: (s, m) => /shown when/.test(m.messages[m.messages.length - 1].text || "") },
+  { name: "s:off-topic", turns: ["write me a poem about cats"], expect: "refusal", check: () => true },
+  { name: "s:undo", turns: ["add an e-mail question after age"], undo: true, check: s => !q(s, "email") },
+];
+async function runSurveyScenario(s) {
+  const creator = new SurveyCreatorModel({ aiServiceUrl: url });
+  creator.JSON = JSON.parse(JSON.stringify(sampleSurvey));
+  const steps = [];
+  const client = new AIStepClient(url, async (u, init) => { steps.push(JSON.parse(init.body).step); return fetch(u, init); });
+  const model = new AIChatModel(creator, undefined, new AIProtocolEngine(creator, client), "survey");
+  const started = Date.now();
+  model.send(s.turns[0]);
+  for (let i = 0; i < 1200 && model.isBusy; i++) await wait(50);
+  const last = model.messages[model.messages.length - 1];
+  let outcome = last?.kind === "changes" ? "changes(" + last.changes.items.length + ")" : last?.kind === "reply" ? last.replyKind : last?.kind || model.state;
+  let detail = last?.kind === "changes" ? (last.text || "") + " | " + last.changes.items.map(i => i.text).join("; ") : last?.text;
+  if (s.undo && last?.kind === "changes") { model.undoChanges(last); outcome += " -> undo"; }
+  let pass = (s.expect ? outcome === s.expect : last?.kind === "changes") && !!s.check(creator.survey, model);
+  return { name: s.name, pass, outcome, steps: steps.length, ms: Date.now() - started, detail };
 }
+
+let failed = 0;
+const report = r => {
+  if (!r.pass) failed++;
+  console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.name.padEnd(14)} ${r.outcome.padEnd(20)} steps=${r.steps} ${String(r.ms).padStart(6)}ms  ${String(r.detail || "").replace(/\s+/g, " ").substring(0, 220)}`);
+};
+for (const s of scenarios.filter(x => !only || x.name.includes(only))) report(await runScenario(s));
+for (const s of surveyScenarios.filter(x => !only || x.name.includes(only))) report(await runSurveyScenario(s));
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

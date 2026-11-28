@@ -4,6 +4,7 @@
 // It understands a small phrase set (see README); anything else gets an honest "failure" reply.
 // Add "demo retry" to a request to make the first suggestion misspell a name (shows the auto-fix flow).
 import type { AIProvider, ProviderMessage } from "./handler";
+import { answerSurvey } from "./mock-survey";
 
 type Call = { id: string, name: string, args: any };
 let nextId = 1;
@@ -26,6 +27,8 @@ function answer(messages: ProviderMessage[]): Call[] {
   const ctx = [...users].reverse().find(u => u.d && typeof u.d.context === "object")?.d.context;
   const last = messages[messages.length - 1];
   if (!ctx) return [call("reply", { kind: "failure", text: "I did not receive the survey context." })];
+  // the toolbar's survey assistant (contextType "survey"): mock-survey.ts
+  if (ctx.kind === "survey") return answerSurvey(messages as any, ctx);
   const locale = lower(ctx.locales?.creator || "en");
   const target = ctx.target;
 
@@ -77,7 +80,7 @@ function answer(messages: ProviderMessage[]): Call[] {
   if (!chosen) {
     for (const word of t.split(/[^a-z0-9]+/).filter(w => w.length > 3)) {
       const hits = vars.filter(v => lower(v.name).includes(word) && lower(v.name) !== lower(target.address?.name) && !v.name.includes("["));
-      if (hits.length > 1 && !hits.some(h => t.includes(lower(h.name)) && lower(h.name) !== word)) {
+      if (hits.length > 1 && !new RegExp(word + " (matrix|question|panel|column)").test(t) && !hits.some(h => t.includes(lower(h.name)) && lower(h.name) !== word)) {
         return [call("ask_user", {
           question: `Which question holds the ${word}?`, allowFreeText: true,
           options: hits.slice(0, 6).map(h => ({ id: h.name, label: h.title ? `${h.name} - "${h.title}"` : h.name, address: { kind: "element", name: h.name } })),

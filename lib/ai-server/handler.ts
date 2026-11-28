@@ -139,6 +139,8 @@ export function createAIHandler(options: AIHandlerOptions): (req: Request) => Pr
     }
     const ctx = manifest.contexts[body.contextType];
     if (!ctx) return json(400, { code: "CONTEXT_TYPE_UNSUPPORTED", message: "Unknown context type.", supported });
+    // a context may raise the limits (the survey assistant: more steps and calls per step)
+    const limits = { ...manifest.limits, ...(ctx.limits || {}), caps: { ...manifest.limits.caps, ...(ctx.limits?.caps || {}) } };
     // signatures (§9.2); the step count comes from the signed turns, so a client cannot reset it
     let stepsInRequest = 0;
     for (const m of body.messages) {
@@ -148,7 +150,7 @@ export function createAIHandler(options: AIHandlerOptions): (req: Request) => Pr
       if (v.requestId === body.requestId) stepsInRequest++;
     }
     const step = Math.max(body.step, stepsInRequest);
-    if (step >= manifest.limits.maxSteps) return json(400, { code: "STEP_LIMIT", message: "Too many steps for one request." });
+    if (step >= limits.maxSteps) return json(400, { code: "STEP_LIMIT", message: "Too many steps for one request." });
 
     const tools = bundle.tools.filter(t => ctx.tools.includes(t.name) && t.modes.includes(body.mode));
     const loadedEarlier = new Set<string>();
@@ -163,10 +165,10 @@ export function createAIHandler(options: AIHandlerOptions): (req: Request) => Pr
         const send = (type: string, data: any) => controller.enqueue(encoder.encode(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`));
         try {
           send("status", { phase: "thinking" });
-          const result = await runStep(options.provider, bundle, ctx, tools, body, loadedEarlier, abort.signal, () => send("status", { phase: "loading_instructions" }), log);
+          const result = await runStep(options.provider, bundle, ctx, limits, tools, body, loadedEarlier, abort.signal, () => send("status", { phase: "loading_instructions" }), log);
           if (!result.calls.length) {
             send("error", { error: { code: "LLM_INVALID_OUTPUT", message: "The model produced no valid tool call." } });
-            send("done", { stepsLeft: manifest.limits.maxSteps - step - 1 });
+            send("done", { stepsLeft: limits.maxSteps - step - 1 });
             return;
           }
           for (const c of result.calls) {
@@ -177,7 +179,7 @@ export function createAIHandler(options: AIHandlerOptions): (req: Request) => Pr
           if (result.loaded.length) message.loadedInstructions = result.loaded;
           send("assistant", { message });
           options.onUsage?.({ userId, requestId: body.requestId, step, usage: result.usage });
-          send("done", { usage: result.usage, stepsLeft: manifest.limits.maxSteps - step - 1 });
+          send("done", { usage: result.usage, stepsLeft: limits.maxSteps - step - 1 });
         } catch (e: any) {
           const timedOut = abort.signal.reason instanceof Error && abort.signal.reason.message === "timeout";
           if (!abort.signal.aborted || timedOut) {
@@ -199,10 +201,10 @@ export function createAIHandler(options: AIHandlerOptions): (req: Request) => Pr
 
 // One protocol step: prompt assembly (§9.6), forced tool use (§9.1), server-side load_instructions (§9.3),
 // validation and the drop policy (§9.5).
-async function runStep(provider: AIProvider, bundle: LoadedBundle, ctx: any, tools: any[], body: AIStepRequest, loadedEarlier: Set<string>,
+async function runStep(provider: AIProvider, bundle: LoadedBundle, ctx: any, limits: any, tools: any[], body: AIStepRequest, loadedEarlier: Set<string>,
   signal: AbortSignal, onLoading: () => void, log: (e: object) => void) {
-  const { manifest, files } = bundle;
-  const caps = manifest.limits.caps;
+  const { files } = bundle;
+  const caps = limits.caps;
   const system = [...ctx.always.map((f: string) => files[f]), files[ctx.root],
     ...[...loadedEarlier].filter(n => ctx.loadable[n]).map(n => files[ctx.loadable[n]])].join("\n\n---\n\n") +
     `\n\n---\n\nThe Creator UI locale is "${body.locale?.ui || "en"}"; the survey editing locale is "${body.locale?.editing || "default"}".`;
@@ -216,7 +218,7 @@ async function runStep(provider: AIProvider, bundle: LoadedBundle, ctx: any, too
     usage.inputTokens += out.usage.inputTokens;
     usage.outputTokens += out.usage.outputTokens;
     const loadCalls = out.toolCalls.filter(c => c.name === "load_instructions");
-    if (loadCalls.length > 0 && loads < manifest.limits.maxLoadsPerStep) {
+    if (loadCalls.length > 0 && loads < limits.maxLoadsPerStep) {
       onLoading();
       messages.push({ role: "assistant", toolCalls: loadCalls });
       for (const c of loadCalls) {

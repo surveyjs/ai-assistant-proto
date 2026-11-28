@@ -87,5 +87,37 @@ await shot("07-explain");
 await send("write me a cover letter");
 await shot("08-refusal");
 
+// The survey assistant: the toolbar's AI button opens the docked panel; it stays open across tabs
+await page.keyboard.press("Escape");
+await page.waitForFunction(() => !document.querySelector(".svc-ai-chat-popup .svc-ai-chat"), null, { timeout: 10000 });
+await page.evaluate(() => window.creator.selectElement(window.creator.survey.getQuestionByName("age")));
+await page.click(".svc-toolbar button[title^='AI Assistant']");
+await page.waitForSelector(".svc-ai-chat-panel .svc-ai-chat", { timeout: 10000 });
+await page.waitForTimeout(300);
+await shot("09-panel-open");
+await send("add an e-mail question after age");
+await shot("10-panel-added");
+const added = await page.evaluate(() => !!window.creator.survey.getQuestionByName("email"));
+console.log("email added:", added);
+await send("show comments only if pets is Dog");
+await shot("11-panel-logic");
+await page.click(".svc-ai-chat__changes >> nth=-1 >> text=Undo");
+await page.waitForTimeout(400);
+console.log("comments.visibleIf after Undo:", await page.evaluate(() => window.creator.survey.getQuestionByName("comments").visibleIf));
+await shot("12-panel-undo");
+const tab = async (name) => { await page.evaluate(n => window.creator.makeNewViewActive(n), name); await page.waitForTimeout(1200); };
+await tab("logic");
+await send("complete the survey early if country is Other");
+await shot("13-logic-tab");
+await tab("translation");
+await send("translate the survey into German");
+await page.waitForTimeout(800);
+await shot("14-translation-tab");
+await tab("preview");
+await send("why is petDetails hidden?");
+await shot("15-preview-tab");
+await tab("designer");
+await shot("16-designer-after");
+
 console.log(errors.length ? "page errors:\n" + errors.join("\n") : "no page errors");
 await browser.close();

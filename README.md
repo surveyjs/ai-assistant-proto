@@ -2,7 +2,15 @@
 
 Next.js app that runs Survey Creator (local build of the `feature/ai-assistant-proto` branch of
 `C:\survey.js\LibAI2\survey-creator`) with the **Creator AI protocol 1.0** (`promts/ai-assistant-proto/PROTOCOL.md`):
-the AI button of an expression property opens the AI chat window, which talks to `/api/ai/step` in this app.
+two AI entry points talk to `/api/ai/step` in this app:
+
+- **The survey assistant** - the AI button in the Creator toolbar opens a docked panel that builds and changes the
+  whole survey: add, change, move and remove pages, panels and questions, logic (conditions, expressions, triggers,
+  calculated values, validators), texts and translations, and explanations. It works in the Designer, Logic,
+  Translations and Preview tabs and stays open when you switch between them. Changes go into the survey at once
+  (protocol `contextType: "survey"`, `mode: "apply"`); one request is one undo step, and its card has **Undo**.
+- **The expression assistant** - the AI button next to an expression editor (Conditions) writes or explains one
+  expression and proposes it; nothing changes before **Accept** (`contextType: "expression"`, `mode: "propose"`).
 
 The server is one route plus a small handler (`lib/ai-server/`): it loads the instruction bundle that ships in
 `survey-creator-core/ai-bundle`, checks versions and signatures, calls the model with forced tool use, validates the
@@ -21,8 +29,9 @@ npm install
 npm run dev            # http://localhost:3010 (restart it after rebuilding the creator packages)
 ```
 
-Select a question, open **Conditions** (or any expression property) and click the AI button next to the editor.
-Browser console: `resetSurvey()` restores the sample survey.
+Click the AI button in the toolbar (survey assistant), or select a question, open **Conditions** and click the AI button
+next to an expression editor. The sample survey (`components/sample-survey.json`) has logic of every kind to work
+with. Browser console: `resetSurvey()` restores it.
 
 ## Model provider (`.env.local`)
 
@@ -47,9 +56,18 @@ real: signing, `load_instructions` (it loads `explain` before explaining), valid
 expenses matrix", "explain this expression", "write me a cover letter" (refusal), "make it required" (out of scope).
 Add **"demo retry"** to a request to make its first suggestion misspell a name: the window shows the automatic fix.
 
+`lib/ai-server/mock-survey.ts` is the survey assistant's demo model. Phrases: "add an e-mail question after age",
+"add a rating question about overall satisfaction", "add a dropdown question about size with options S, M, L",
+"add a page Contact with name, email and phone", "create a customer satisfaction survey", "make income and
+householdIncome required", "make all questions on About you required", "show comments only if pets is Dog",
+"hide income when employment is Student", "show kidName only if kidAge is above 2", "complete the survey early if
+country is Other", "move comments after country", "rename hasKids to hasChildren", "remove petDetails",
+"translate the survey into German" (a small dictionary; unknown texts are marked `[de]`), "explain the logic of this
+survey", "why is petDetails hidden?". "demo retry" works here too.
+
 ## Checks
 
 ```sh
-node scripts/live-check.mjs        # 10 scenarios: real Creator client stack (Node + jsdom) against the running server
-node scripts/ui-check.mjs          # drives the page in Chromium, saves screenshots/01..08-*.png
+node scripts/live-check.mjs        # 24 scenarios (10 expression, 14 survey): real Creator client stack (Node + jsdom) against the running server
+node scripts/ui-check.mjs          # drives the page in Chromium, saves screenshots/01..16-*.png
 ```
