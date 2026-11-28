@@ -9,7 +9,8 @@ two AI entry points talk to `/api/ai/step` in this app:
   calculated values, validators), texts and translations, and explanations. It works in the Designer, Logic,
   Translations and Preview tabs and stays open when you switch between them. Changes go into the survey at once
   (protocol `contextType: "survey"`, `mode: "apply"`); one request is one undo step, and its card has **Undo**.
-- **The expression assistant** - the AI button next to an expression editor (Conditions) writes or explains one
+- **The expression assistant** - the AI button next to an expression editor (Conditions) opens the same panel with a
+  new conversation about that one property (the chip's x goes back to the whole survey). It writes or explains the
   expression and proposes it; nothing changes before **Accept** (`contextType: "expression"`, `mode: "propose"`).
 
 The server is one route plus a small handler (`lib/ai-server/`): it loads the instruction bundle that ships in

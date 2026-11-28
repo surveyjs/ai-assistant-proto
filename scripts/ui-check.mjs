@@ -43,7 +43,8 @@ async function openAI(questionName, propertyName) {
   });
   if (!found) throw new Error("AI button not found for " + questionName + "." + propertyName);
   await page.click("[data-ai-target]");
-  await page.waitForSelector(".svc-ai-chat", { timeout: 10000 });
+  // the docked AI panel starts a new conversation about this property (no messages, examples shown)
+  await page.waitForFunction(() => !!document.querySelector(".svc-ai-chat-panel .svc-ai-chat__examples") && !document.querySelector(".svc-ai-chat__bubble"), null, { timeout: 10000 });
   await page.waitForTimeout(300);
 }
 async function send(text) {
@@ -87,10 +88,13 @@ await shot("07-explain");
 await send("write me a cover letter");
 await shot("08-refusal");
 
-// The survey assistant: the toolbar's AI button opens the docked panel; it stays open across tabs
-await page.keyboard.press("Escape");
-await page.waitForFunction(() => !document.querySelector(".svc-ai-chat-popup .svc-ai-chat"), null, { timeout: 10000 });
+// The same panel about the whole survey: the chip's close button leaves the property conversation; the toolbar's
+// AI button closes and reopens the panel with the current conversation; the panel stays open across tabs
 await page.evaluate(() => window.creator.selectElement(window.creator.survey.getQuestionByName("age")));
+await page.click(".svc-ai-chat__chip-close");
+await page.waitForFunction(() => !document.querySelector(".svc-ai-chat__chip-close") && !document.querySelector(".svc-ai-chat__bubble"), null, { timeout: 10000 });
+await page.click(".svc-toolbar button[title^='AI Assistant']");
+await page.waitForFunction(() => !document.querySelector(".svc-ai-chat-panel"), null, { timeout: 10000 });
 await page.click(".svc-toolbar button[title^='AI Assistant']");
 await page.waitForSelector(".svc-ai-chat-panel .svc-ai-chat", { timeout: 10000 });
 await page.waitForTimeout(300);
