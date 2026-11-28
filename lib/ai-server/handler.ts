@@ -205,7 +205,9 @@ async function runStep(provider: AIProvider, bundle: LoadedBundle, ctx: any, lim
   signal: AbortSignal, onLoading: () => void, log: (e: object) => void) {
   const { files } = bundle;
   const caps = limits.caps;
-  const system = [...ctx.always.map((f: string) => files[f]), files[ctx.root],
+  // a context with variants gets the file of its request's variant (the property context: one per propertyKind)
+  const variant = ctx.variants ? ctx.variants.files[latestContext(body)?.[ctx.variants.key]] : undefined;
+  const system = [...ctx.always.map((f: string) => files[f]), files[ctx.root], ...(variant && files[variant] ? [files[variant]] : []),
     ...[...loadedEarlier].filter(n => ctx.loadable[n]).map(n => files[ctx.loadable[n]])].join("\n\n---\n\n") +
     `\n\n---\n\nThe Creator UI locale is "${body.locale?.ui || "en"}"; the survey editing locale is "${body.locale?.editing || "default"}".`;
   const messages = toProviderMessages(body);
@@ -250,6 +252,12 @@ async function runStep(provider: AIProvider, bundle: LoadedBundle, ctx: any, lim
     messages.push({ role: "user", content: "Your previous answer was discarded: " + dropped.join(", ") +
       ". Answer only with valid calls of the offered tools; expressions in set_property must parse." });
   }
+}
+
+function latestContext(body: AIStepRequest): any {
+  const msgs: any[] = body.messages;
+  for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "user" && msgs[i].context) return msgs[i].context;
+  return undefined;
 }
 
 // History → provider messages. Only the newest context is sent in full; every tool call gets a result

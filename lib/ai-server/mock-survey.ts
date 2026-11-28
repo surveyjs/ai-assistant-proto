@@ -379,3 +379,6 @@ export function answerSurvey(messages: Array<{ role: string, content?: string, t
   if ("reply" in p) return [p.reply];
   return [...p.calls, call("reply", { kind: "info", text: p.summary })];
 }
+
+// shared with mock-property.ts
+export { languages, questions, findQuestion };

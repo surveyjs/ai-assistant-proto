@@ -5,6 +5,7 @@
 // Add "demo retry" to a request to make the first suggestion misspell a name (shows the auto-fix flow).
 import type { AIProvider, ProviderMessage } from "./handler";
 import { answerSurvey } from "./mock-survey";
+import { answerElement, answerProperty } from "./mock-property";
 
 type Call = { id: string, name: string, args: any };
 let nextId = 1;
@@ -29,6 +30,9 @@ function answer(messages: ProviderMessage[]): Call[] {
   if (!ctx) return [call("reply", { kind: "failure", text: "I did not receive the survey context." })];
   // the toolbar's survey assistant (contextType "survey"): mock-survey.ts
   if (ctx.kind === "survey") return answerSurvey(messages as any, ctx);
+  // the strong contexts of the property kinds and of one element: mock-property.ts
+  if (ctx.kind === "property") return answerProperty(messages as any, ctx);
+  if (ctx.kind === "element") return answerElement(messages as any, ctx);
   const locale = lower(ctx.locales?.creator || "en");
   const target = ctx.target;
 
@@ -72,7 +76,7 @@ function answer(messages: ProviderMessage[]): Call[] {
       `I can only help with expressions in this survey: writing, changing and explaining them. For example: "show when ${firstName(ctx)} is answered".` })];
   }
   if (/\brequired\b|\bhide (the |question )|\bdelete\b|\brename\b|\badd a question\b/.test(t)) {
-    return [call("reply", { kind: "info", text: "That changes another property or element, which is outside this " + target.propertyName + " expression. Open the assistant there, or use \"Apply beyond this property\" (coming soon)." })];
+    return [call("reply", { kind: "info", text: "That changes another property or element, which is outside this " + target.propertyName + " expression. Use \"Apply beyond this property\" to continue with the whole element." })];
   }
 
   const vars = allVariables(ctx);
