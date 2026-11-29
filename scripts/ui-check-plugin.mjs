@@ -50,7 +50,7 @@ async function propertyButton(questionName, propertyName) {
     const pg = window.creator.getPlugin("designer").propertyGrid;
     const pq = pg && pg.survey ? pg.survey.getQuestionByName(prop) : undefined;
     const titleNode = pq ? document.getElementById("pg-" + pq.id + "_ariaTitle") : null;
-    if (!titleNode) return false;
+    if (!titleNode) return "no editor";
     const btn = Array.from(titleNode.querySelectorAll(`button[title="${title}"]`)).filter(b => b.offsetParent !== null)[0];
     if (btn) { btn.setAttribute("data-ai-target", "1"); return true; }
     return false;
@@ -100,9 +100,31 @@ for (const preset of Object.keys(expected)) {
   if (preset === "all") check("preset all: toolbar button on the Logic tab", toolbarOnLogic === true, toolbarOnLogic);
 }
 
+// 1b. the setup bar's buttons switch the options live on one page (no reload): choices -> all resets elements
+await open("all");
+await page.click('[data-preset="choices"]');
+await page.waitForTimeout(600);
+await selectElement("age");
+const textInChoices = await visibleButton(T.element, adornerOf("age"));
+await selectElement("country");
+const dropdownInChoices = await visibleButton(T.element, adornerOf("country"));
+await page.click('[data-preset="survey"]');
+await page.waitForTimeout(600);
+await selectElement("country");
+const dropdownInSurvey = await visibleButton(T.element, adornerOf("country"));
+await page.click('[data-preset="all"]');
+await page.waitForTimeout(600);
+await selectElement("age");
+const textInAll = await visibleButton(T.element, adornerOf("age"));
+await shot("live-presets");
+const live = [textInChoices, dropdownInChoices, dropdownInSurvey, textInAll];
+check("setup bar live: choices (text no, dropdown yes) -> survey (dropdown no) -> all (text yes)", JSON.stringify(live) === "[false,true,false,true]", live);
+check("setup bar live: the URL keeps the preset", (await page.evaluate(() => location.search)) === "?ai=all");
+
 // 2. the events
 await open("all");
-check("onContextButtonShowing: no AI button on requiredErrorText", (await propertyButton("age", "requiredErrorText")) === false);
+const reqErr = await propertyButton("age", "requiredErrorText");
+check("onContextButtonShowing: no AI button on requiredErrorText (its editor is there)", reqErr === false, reqErr);
 check("onContextButtonShowing: AI button on title", (await propertyButton("age", "title")) === true);
 await shot("event-title-button");
 // a page conversation (opened through the panel: the page adorner's button sits among the questions' ones)

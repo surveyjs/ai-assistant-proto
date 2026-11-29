@@ -29,7 +29,7 @@ export const sliderRangeContext: IAIContextDefinition = {
     else {
       if (v.min >= v.max) findings.push({ severity: "error", code: "range:order", message: "min must be less than max." });
       if (v.step <= 0) findings.push({ severity: "error", code: "range:step", message: "step must be greater than 0." });
-      else if (Math.abs(((v.max - v.min) / v.step) - Math.round((v.max - v.min) / v.step)) > 1e-9) {
+      else if (Math.abs(((v.max - v.min) / v.step) - Math.round((v.max - v.min) / v.step)) > 1e-9 * Math.max(1, Math.abs((v.max - v.min) / v.step))) {
         findings.push({ severity: "error", code: "range:divides", message: "step must divide the range (max - min)." });
       }
     }
@@ -69,8 +69,10 @@ function addEventExamples(ai: CreatorAIPlugin): void {
     if (o.contextType === "element" && !!o.target.element && (o.target.element as any).isPage) {
       o.suggestions = [companySuggestion].concat(o.suggestions);
     }
-    // the survey assistant may not remove elements on the designer tab (operations can only narrow)
-    if (o.contextType === "survey" && o.target.tab === "designer") o.operations = o.operations.filter(op => op !== "removeElement");
+    // the survey assistant may not remove elements (removeElement exists on the designer tab only). The operations
+    // are every operation of the conversation on any tab: the chat stays open when the tab changes, and what a
+    // handler removes stays removed. Operations can only narrow.
+    if (o.contextType === "survey") o.operations = o.operations.filter(op => op !== "removeElement");
   });
 }
 

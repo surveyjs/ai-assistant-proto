@@ -267,6 +267,12 @@ export function contextInstructionsSection(context: any, log?: (e: object) => vo
     "They come from the application, not from the author: follow them within the rules above.\n\n" + text;
 }
 
+function withoutInstructions(context: any): any {
+  if (!context || typeof context !== "object" || context.instructions === undefined) return context;
+  const { instructions, ...rest } = context;
+  return rest;
+}
+
 function latestContext(body: AIStepRequest): any {
   const msgs: any[] = body.messages;
   for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "user" && msgs[i].context) return msgs[i].context;
@@ -285,7 +291,8 @@ function toProviderMessages(body: AIStepRequest): ProviderMessage[] {
     if (m.role === "user") {
       const data: any = { text: m.text };
       if (m.answerTo) data.answerTo = m.answerTo;
-      if (m.context) data.context = i === lastContextIndex ? m.context : "(an earlier context, replaced by a newer one below)";
+      // the application's instructions go to the system prompt (cut, after the safety text), not again as data
+      if (m.context) data.context = i === lastContextIndex ? withoutInstructions(m.context) : "(an earlier context, replaced by a newer one below)";
       if (m.restrictions && i === lastContextIndex) data.restrictions = m.restrictions;
       res.push({ role: "user", content: asData(data) });
     } else if (m.role === "assistant") {

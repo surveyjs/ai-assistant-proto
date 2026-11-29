@@ -10,11 +10,13 @@ const manifest = JSON.parse(fs.readFileSync(path.join(bundlePath, "manifest.json
 const rootText = fs.readFileSync(path.join(bundlePath, "contexts", "property", "root.md"), "utf8").split("\n")[0];
 const itemvaluesText = fs.readFileSync(path.join(bundlePath, "contexts", "property", "itemvalues.md"), "utf8").split("\n")[0];
 
-async function runStep(context: any): Promise<{ status: number, system: string, events: string, logs: Array<any> }> {
+async function runStep(context: any): Promise<{ status: number, system: string, events: string, logs: Array<any>, data: string }> {
   let system = "";
+  let data = "";
   const logs: Array<any> = [];
   const provider: AIProvider = async (input) => {
     system = input.system;
+    data = input.messages.map((m: any) => m.content || "").join("\n");
     return { toolCalls: [{ id: "r1", name: "reply", args: { kind: "info", text: "ok" } }], usage: { inputTokens: 0, outputTokens: 0 } };
   };
   const handler = createAIHandler({ provider, signingKey: "test-key", bundlePath, log: e => logs.push(e) });
@@ -25,7 +27,7 @@ async function runStep(context: any): Promise<{ status: number, system: string, 
   };
   const res = await handler(new Request("http://x/api/ai", { method: "POST", body: JSON.stringify(body) }));
   const events = await res.text();
-  return { status: res.status, system, events, logs };
+  return { status: res.status, system, events, logs, data };
 }
 const propertyContext = (extra: any) => Object.assign({
   kind: "property", propertyKind: "itemvalues", creatorTab: "designer",
@@ -46,6 +48,11 @@ describe("server: context.instructions", () => {
     const log = r.logs.find(l => l.event === "context_instructions");
     expect(log).toEqual({ event: "context_instructions", length: 19 });
     expect(JSON.stringify(r.logs)).not.toContain("Keep min below max.");
+  });
+  test("not repeated (uncut) in the context data the model reads", async () => {
+    const r = await runStep(propertyContext({ instructions: "Keep min below max. " + "y".repeat(3000) }));
+    expect(r.data).toContain("currentValue");
+    expect(r.data).not.toContain("Keep min below max.");
   });
   test("cut to 2000 characters", async () => {
     const r = await runStep(propertyContext({ instructions: "x".repeat(2600) }));
@@ -88,6 +95,18 @@ describe("mock: sliderRange", () => {
   test("other phrasings: from/to/step, negative numbers", () => {
     expect(ask("from -10 to 10 step 2", propertyContext({ propertyKind: "sliderRange" }))[0].args.value).toEqual({ min: -10, max: 10, step: 2 });
     expect(ask("range 1-1000 in steps of 50", propertyContext({ propertyKind: "sliderRange" }))[0].args.value).toEqual({ min: 1, max: 1000, step: 50 });
+  });
+  test("the answer to its question is read (no loop)", () => {
+    const ctx = propertyContext({ propertyKind: "sliderRange" });
+    const first = ask("Use a finer step", ctx);
+    expect(first[0].name).toBe("ask_user");
+    const calls = answerProperty([
+      { role: "user", content: asData({ text: "Use a finer step", context: ctx }) },
+      { role: "assistant", toolCalls: first },
+      { role: "user", content: asData({ text: "0 to 100 by 5", answerTo: { toolCallId: first[0].id } }) },
+    ], ctx);
+    expect(calls[0].name).toBe("propose_value");
+    expect(calls[0].args.value).toEqual({ min: 0, max: 100, step: 5 });
   });
   test("no numbers: asks; any other unknown kind: asks too", () => {
     expect(ask("make it nicer", propertyContext({ propertyKind: "sliderRange" }))[0].name).toBe("ask_user");

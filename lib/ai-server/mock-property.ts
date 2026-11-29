@@ -24,6 +24,11 @@ function lastRequest(messages: any[]): { text: string, t: string, retry: boolean
   const text = String(d.text || "");
   return { text: text.replace(/\s*\(?demo retry\)?\s*/i, " ").trim(), t: lower(text).replace(/\s*\(?demo retry\)?\s*/i, " ").trim(), retry: lower(text).includes("demo retry") };
 }
+// the newest user text, an answer to ask_user included (lastRequest goes back to the request asked about)
+function latestUserText(messages: any[]): string {
+  const users = messages.filter(m => m.role === "user").map(m => data(m.content)).filter(Boolean);
+  return lower(users.length ? users[users.length - 1].text : "");
+}
 function lastToolResults(messages: any[]): any[] {
   const res: any[] = [];
   for (let i = messages.length - 1; i >= 0 && messages[i].role === "tool"; i--) res.push(data(messages[i].content));
@@ -63,7 +68,7 @@ export function answerProperty(messages: any[], ctx: any): Call[] {
   };
   // a property kind of the application (the plugin's custom contexts): sliderRange is known to the demo model, any
   // other kind gets a question back instead of a guess
-  if (kind === "sliderRange") return sliderRange(t);
+  if (kind === "sliderRange") return sliderRange(latestUserText(messages) || t);
   if (!handlers[kind]) {
     return [call("ask_user", { question: `The demo model does not know the property kind "${kind}". What value should ${ctx.target?.propertyName || "the property"} get?`, allowFreeText: true, options: [] })];
   }
