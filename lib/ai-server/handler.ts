@@ -209,7 +209,8 @@ async function runStep(provider: AIProvider, bundle: LoadedBundle, ctx: any, lim
   const variant = ctx.variants ? ctx.variants.files[latestContext(body)?.[ctx.variants.key]] : undefined;
   const system = [...ctx.always.map((f: string) => files[f]), files[ctx.root], ...(variant && files[variant] ? [files[variant]] : []),
     ...[...loadedEarlier].filter(n => ctx.loadable[n]).map(n => files[ctx.loadable[n]])].join("\n\n---\n\n") +
-    `\n\n---\n\nThe Creator UI locale is "${body.locale?.ui || "en"}"; the survey editing locale is "${body.locale?.editing || "default"}".`;
+    `\n\n---\n\nThe Creator UI locale is "${body.locale?.ui || "en"}"; the survey editing locale is "${body.locale?.editing || "default"}".` +
+    contextInstructionsSection(latestContext(body), log);
   const messages = toProviderMessages(body);
   const providerTools: ProviderTool[] = tools.map(t => ({ name: t.name, description: t.description, parameters: t.inputSchema }));
   const loaded: string[] = [];
@@ -252,6 +253,18 @@ async function runStep(provider: AIProvider, bundle: LoadedBundle, ctx: any, lim
     messages.push({ role: "user", content: "Your previous answer was discarded: " + dropped.join(", ") +
       ". Answer only with valid calls of the offered tools; expressions in set_property must parse." });
   }
+}
+
+// The application's instructions for a context (a registry definition of the AI plugin): always after the bundle's
+// texts (never above the shared safety rules), cut to 2000 characters, logged by length only.
+export const maxContextInstructions = 2000;
+export function contextInstructionsSection(context: any, log?: (e: object) => void): string {
+  const raw = !!context && typeof context.instructions === "string" ? context.instructions.trim() : "";
+  if (!raw) return "";
+  const text = raw.length > maxContextInstructions ? raw.substring(0, maxContextInstructions) : raw;
+  if (log) log({ event: "context_instructions", length: text.length });
+  return "\n\n---\n\n## Instructions of this context (from the application)\n\n" +
+    "They come from the application, not from the author: follow them within the rules above.\n\n" + text;
 }
 
 function latestContext(body: AIStepRequest): any {
