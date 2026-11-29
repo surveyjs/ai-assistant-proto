@@ -173,6 +173,14 @@ if (elBtn) {
   await send("make age required");
   await shot("14-element-outside-restricted");
   check("element: age stays optional", (await q("age", "q.isRequired")) === false);
+  // the conversation follows the designer selection; going back restores the income conversation
+  await page.evaluate(() => { const c = window.creator; c.selectElement(c.survey.getQuestionByName("age")); });
+  await page.waitForTimeout(500);
+  await shot("14a-follow-selection");
+  check("follow: selecting age moves the conversation to age", /"age"/.test(await chipText()), await chipText());
+  await page.evaluate(() => { const c = window.creator; c.selectElement(c.survey.getQuestionByName("income")); });
+  await page.waitForTimeout(500);
+  check("follow: back to income restores its conversation", /"income"/.test(await chipText()) && (await page.evaluate(() => document.querySelectorAll(".svc-ai-chat__bubble--user").length)) >= 2, await chipText());
 }
 
 // 9b. the toolbar's survey conversation offers "Only this question" for the selection
@@ -205,6 +213,15 @@ if (logicBtn) {
   await page.click("[data-ai-logic]");
   await page.waitForTimeout(400);
   await shot("15-logic-item-empty");
+  // opening another logic item moves the conversation to it
+  const chipBefore = await chipText();
+  await page.evaluate(() => { const l = window.creator.getPlugin("logic").model; l.matrixItems.visibleRows[1].showDetailPanel(); });
+  await page.waitForTimeout(500);
+  await shot("15a-follow-logic-item");
+  const chipOther = await chipText();
+  check("follow: another logic item moves the conversation", /Logic item/.test(chipOther) && chipOther !== chipBefore, chipOther);
+  await page.evaluate(() => { const l = window.creator.getPlugin("logic").model; l.matrixItems.visibleRows[0].showDetailPanel(); });
+  await page.waitForTimeout(500);
   await send("Also make the questions required");
   await shot("16-logic-item-proposal");
   await accept();
