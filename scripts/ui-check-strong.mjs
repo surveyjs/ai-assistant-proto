@@ -131,7 +131,7 @@ await page.click(".svc-ai-chat__card .svc-ai-chat__button:not(.svc-ai-chat__butt
 // 7. value: defaultValue - a link editor ("Set Default Answer") with the AI button next to it
 await page.evaluate(() => { const c = window.creator; c.selectElement(c.survey.getQuestionByName("country"), "defaultValue", true); });
 await page.waitForTimeout(900);
-const linkAI = await page.evaluate(() => { const b = document.querySelector(".svc-question-link__ai-button"); if (b) b.setAttribute("data-ai-target2", "1"); return !!b; });
+const linkAI = await page.evaluate(() => { const b = document.querySelector(".svc-question-link__extra-button[title=\"Edit with AI\"]"); if (b) b.setAttribute("data-ai-target2", "1"); return !!b; });
 check("value: AI button next to the link editor", linkAI);
 await page.click("[data-ai-target2]");
 await page.waitForFunction(() => !!document.querySelector(".svc-ai-chat-panel .svc-ai-chat__chip") && !document.querySelector(".svc-ai-chat__bubble"), null, { timeout: 10000 });
@@ -184,7 +184,7 @@ if (elBtn) {
 }
 
 // 9b. the toolbar's survey conversation offers "Only this question" for the selection
-await page.evaluate(() => { const c = window.creator; c.aiChatPanel.startSurveyConversation(); c.selectElement(c.survey.getQuestionByName("householdIncome")); });
+await page.evaluate(() => { const c = window.creator; c.getPlugin("ai").panel.startSurveyConversation(); c.selectElement(c.survey.getQuestionByName("householdIncome")); });
 await page.waitForTimeout(500);
 await shot("14b-survey-chip-focus");
 const focusBtn = await page.isVisible(".svc-ai-chat__chip-focus");

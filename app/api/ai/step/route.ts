@@ -25,7 +25,7 @@ console.log("[ai] provider:", name);
 const handler = createAIHandler({
   provider,
   signingKey: process.env.SURVEYJS_AI_SIGNING_KEY || "",
-  bundlePath: process.env.SURVEYJS_AI_BUNDLE_PATH || path.join(process.cwd(), "node_modules", "survey-creator-core", "ai-bundle"),
+  bundlePath: process.env.SURVEYJS_AI_BUNDLE_PATH || path.join(process.cwd(), "node_modules", "survey-creator-core", "ai", "bundle"),
   log: (e) => console.log("[ai]", JSON.stringify(e)),
   onUsage: ({ step, usage }) => console.log(`[ai] step ${step}: ${usage.inputTokens} in / ${usage.outputTokens} out`),
 });

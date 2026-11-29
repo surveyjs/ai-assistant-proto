@@ -1,12 +1,12 @@
 // A stateless step handler of the Creator AI protocol 1.0 (PROTOCOL.md §2, §8.4, §9) as a Web
 // `(Request) => Response`, so any Fetch-API host (Next.js route, Hono, Deno, Bun) can mount it.
-// The instructions and tool schemas come from survey-creator-core's ai-bundle; nothing is stored.
+// The instructions and tool schemas come from survey-creator-core's AI bundle (survey-creator-core/ai/bundle); nothing is stored.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ConditionsParser } from "survey-core";
-import { validateBySchema } from "survey-creator-core";
-import type { AIAssistantMessage, AIErrorBody, AIStepRequest, AIToolCall } from "survey-creator-core";
+import { validateBySchema } from "survey-creator-core/ai";
+import type { AIAssistantMessage, AIErrorBody, AIStepRequest, AIToolCall } from "survey-creator-core/ai";
 
 export interface ProviderTool { name: string; description: string; parameters: any }
 export type ProviderMessage =

@@ -2,8 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { SurveyCreator, SurveyCreatorComponent } from "survey-creator-react";
+import { CreatorAIPlugin } from "survey-creator-core/ai";
 import "survey-core/survey-core.css";
 import "survey-creator-core/survey-creator-core.css";
+// the AI plugin's own styles (its own bundle, like collaboration)
+import "survey-creator-core/ai.css";
 import { sampleSurvey } from "./sample-survey";
 
 const STORAGE_KEY = "ai-assistant-proto-survey";
@@ -12,8 +15,6 @@ function createCreator(): SurveyCreator {
   const creator = new SurveyCreator({
     showTranslationTab: true,
     showLogicTab: true,
-    // the only option that switches the AI chat window on: the protocol endpoint of this app
-    aiServiceUrl: "/api/ai",
     aiFixAttempts: 1,
   });
   const saved = typeof window !== "undefined" ? window.localStorage.getItem(STORAGE_KEY) : null;
@@ -23,8 +24,10 @@ function createCreator(): SurveyCreator {
     callback(no, true);
   };
   creator.autoSaveEnabled = true;
-  // where a host adds auth headers or redacts the context (PROTO event)
-  creator.onAIRequestSending.add((_, options) => {
+  // the AI assistant is a plugin: the creator itself has no AI option
+  const ai = new CreatorAIPlugin(creator, { serviceUrl: "/api/ai" });
+  // where a host adds auth headers or redacts the context
+  ai.onRequestSending.add((_, options) => {
     options.headers["X-Demo-Client"] = "ai-assistant-proto";
   });
   return creator;
