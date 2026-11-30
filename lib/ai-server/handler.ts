@@ -1,12 +1,12 @@
 // A stateless step handler of the Creator AI protocol 1.0 (PROTOCOL.md §2, §8.4, §9) as a Web
 // `(Request) => Response`, so any Fetch-API host (Next.js route, Hono, Deno, Bun) can mount it.
-// The instructions and tool schemas come from survey-creator-core's ai-bundle; nothing is stored.
+// The instructions and tool schemas come from survey-creator-core's AI bundle (survey-creator-core/ai/bundle); nothing is stored.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ConditionsParser } from "survey-core";
-import { validateBySchema } from "survey-creator-core";
-import type { AIAssistantMessage, AIErrorBody, AIStepRequest, AIToolCall } from "survey-creator-core";
+import { validateBySchema } from "survey-creator-core/ai";
+import type { AIAssistantMessage, AIErrorBody, AIStepRequest, AIToolCall } from "survey-creator-core/ai";
 
 export interface ProviderTool { name: string; description: string; parameters: any }
 export type ProviderMessage =
@@ -209,7 +209,8 @@ async function runStep(provider: AIProvider, bundle: LoadedBundle, ctx: any, lim
   const variant = ctx.variants ? ctx.variants.files[latestContext(body)?.[ctx.variants.key]] : undefined;
   const system = [...ctx.always.map((f: string) => files[f]), files[ctx.root], ...(variant && files[variant] ? [files[variant]] : []),
     ...[...loadedEarlier].filter(n => ctx.loadable[n]).map(n => files[ctx.loadable[n]])].join("\n\n---\n\n") +
-    `\n\n---\n\nThe Creator UI locale is "${body.locale?.ui || "en"}"; the survey editing locale is "${body.locale?.editing || "default"}".`;
+    `\n\n---\n\nThe Creator UI locale is "${body.locale?.ui || "en"}"; the survey editing locale is "${body.locale?.editing || "default"}".` +
+    contextInstructionsSection(latestContext(body), log);
   const messages = toProviderMessages(body);
   const providerTools: ProviderTool[] = tools.map(t => ({ name: t.name, description: t.description, parameters: t.inputSchema }));
   const loaded: string[] = [];
@@ -254,6 +255,24 @@ async function runStep(provider: AIProvider, bundle: LoadedBundle, ctx: any, lim
   }
 }
 
+// The application's instructions for a context (a registry definition of the AI plugin): always after the bundle's
+// texts (never above the shared safety rules), cut to 2000 characters, logged by length only.
+export const maxContextInstructions = 2000;
+export function contextInstructionsSection(context: any, log?: (e: object) => void): string {
+  const raw = !!context && typeof context.instructions === "string" ? context.instructions.trim() : "";
+  if (!raw) return "";
+  const text = raw.length > maxContextInstructions ? raw.substring(0, maxContextInstructions) : raw;
+  if (log) log({ event: "context_instructions", length: text.length });
+  return "\n\n---\n\n## Instructions of this context (from the application)\n\n" +
+    "They come from the application, not from the author: follow them within the rules above.\n\n" + text;
+}
+
+function withoutInstructions(context: any): any {
+  if (!context || typeof context !== "object" || context.instructions === undefined) return context;
+  const { instructions, ...rest } = context;
+  return rest;
+}
+
 function latestContext(body: AIStepRequest): any {
   const msgs: any[] = body.messages;
   for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === "user" && msgs[i].context) return msgs[i].context;
@@ -272,7 +291,8 @@ function toProviderMessages(body: AIStepRequest): ProviderMessage[] {
     if (m.role === "user") {
       const data: any = { text: m.text };
       if (m.answerTo) data.answerTo = m.answerTo;
-      if (m.context) data.context = i === lastContextIndex ? m.context : "(an earlier context, replaced by a newer one below)";
+      // the application's instructions go to the system prompt (cut, after the safety text), not again as data
+      if (m.context) data.context = i === lastContextIndex ? withoutInstructions(m.context) : "(an earlier context, replaced by a newer one below)";
       if (m.restrictions && i === lastContextIndex) data.restrictions = m.restrictions;
       res.push({ role: "user", content: asData(data) });
     } else if (m.role === "assistant") {

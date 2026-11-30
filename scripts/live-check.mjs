@@ -9,7 +9,10 @@ for (const k of ["window", "document", "navigator", "HTMLElement", "Element", "N
 }
 if (!globalThis.requestAnimationFrame) globalThis.requestAnimationFrame = (f) => setTimeout(f, 0);
 
-const { SurveyCreatorModel, AIChatModel, AIProtocolEngine, AIStepClient, openAIChat } = await import("survey-creator-core");
+const { SurveyCreatorModel } = await import("survey-creator-core");
+const { CreatorAIPlugin, AIChatModel, AIProtocolEngine, AIStepClient, openAIChat } = await import("survey-creator-core/ai");
+// the AI is a plugin: the creator has no AI option
+const createAICreator = (serviceUrl) => { const c = new SurveyCreatorModel({}); new CreatorAIPlugin(c, { serviceUrl }); return c; };
 const { sampleSurvey } = await import("./sample-survey.mjs");
 
 const args = process.argv.slice(2);
@@ -31,7 +34,7 @@ const scenarios = [
 
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 async function runScenario(s) {
-  const creator = new SurveyCreatorModel({ aiServiceUrl: url });
+  const creator = createAICreator(url);
   creator.JSON = JSON.parse(JSON.stringify(sampleSurvey));
   if (s.locale) {
     const { editorLocalization } = await import("survey-creator-core");
@@ -91,7 +94,7 @@ const surveyScenarios = [
   { name: "s:undo", turns: ["add an e-mail question after age"], undo: true, check: s => !q(s, "email") },
 ];
 async function runSurveyScenario(s) {
-  const creator = new SurveyCreatorModel({ aiServiceUrl: url });
+  const creator = createAICreator(url);
   creator.JSON = JSON.parse(JSON.stringify(sampleSurvey));
   const steps = [];
   const client = new AIStepClient(url, async (u, init) => { steps.push(JSON.parse(init.body).step); return fetch(u, init); });

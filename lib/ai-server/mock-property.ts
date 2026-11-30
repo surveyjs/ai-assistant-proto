@@ -24,6 +24,11 @@ function lastRequest(messages: any[]): { text: string, t: string, retry: boolean
   const text = String(d.text || "");
   return { text: text.replace(/\s*\(?demo retry\)?\s*/i, " ").trim(), t: lower(text).replace(/\s*\(?demo retry\)?\s*/i, " ").trim(), retry: lower(text).includes("demo retry") };
 }
+// the newest user text, an answer to ask_user included (lastRequest goes back to the request asked about)
+function latestUserText(messages: any[]): string {
+  const users = messages.filter(m => m.role === "user").map(m => data(m.content)).filter(Boolean);
+  return lower(users.length ? users[users.length - 1].text : "");
+}
 function lastToolResults(messages: any[]): any[] {
   const res: any[] = [];
   for (let i = messages.length - 1; i >= 0 && messages[i].role === "tool"; i--) res.push(data(messages[i].content));
@@ -61,10 +66,30 @@ export function answerProperty(messages: any[], ctx: any): Call[] {
   const handlers: Record<string, (t: string, ctx: any, retry: boolean) => Call[] | undefined> = {
     itemvalues: itemValues, columns: columns, validators: validators, mask: mask, text: text, value: value, logicItem: logicItem,
   };
-  const res = handlers[kind] ? handlers[kind](t, ctx, retry) : undefined;
+  // a property kind of the application (the plugin's custom contexts): sliderRange is known to the demo model, any
+  // other kind gets a question back instead of a guess
+  if (kind === "sliderRange") return sliderRange(latestUserText(messages) || t);
+  if (!handlers[kind]) {
+    return [call("ask_user", { question: `The demo model does not know the property kind "${kind}". What value should ${ctx.target?.propertyName || "the property"} get?`, allowFreeText: true, options: [] })];
+  }
+  const res = handlers[kind](t, ctx, retry);
   if (res) return res;
   if (outside.test(t)) return info(`That changes something outside ${ctx.target.propertyName}. Use "Apply beyond this property" to continue with the whole element.`);
   return failure(`The demo model did not understand this request for ${kind}. Try the examples above.`);
+}
+
+// "0 to 100 by 5", "from -10 to 10 step 2", "range 1-1000 in steps of 50"
+function sliderRange(t: string): Call[] {
+  const num = "(-?\\d+(?:\\.\\d+)?)";
+  const range = new RegExp(num + "\\s*(?:to|-|\\.\\.|until)\\s*" + num).exec(t);
+  const step = new RegExp("(?:by|step|steps of|every)\\s*" + num).exec(t);
+  if (!range) {
+    return [call("ask_user", { question: "Which range and step should the slider have? For example: 0 to 100 by 5.", allowFreeText: true, options: [] })];
+  }
+  const min = Number(range[1]);
+  const max = Number(range[2]);
+  const value = { min: Math.min(min, max), max: Math.max(min, max), step: step ? Math.abs(Number(step[1])) : 1 };
+  return propose(value, `A range from ${value.min} to ${value.max} in steps of ${value.step}.`);
 }
 
 function itemValues(t: string, ctx: any, retry: boolean): Call[] | undefined {
