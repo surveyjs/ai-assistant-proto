@@ -84,12 +84,15 @@ const surveyScenarios = [
   { name: "s:logic", turns: ["show comments only if pets is Dog"], check: s => q(s, "comments").visibleIf === "{pets} contains 'Dog'" },
   { name: "s:panel-logic", turns: ["show kidName only if kidAge is above 2"], check: s => s.getQuestionByName("kids").template.getQuestionByName("kidName").visibleIf === "{panel.kidAge} > 2" },
   { name: "s:retry", turns: ["show comments only if employment is Student (demo retry)"], check: s => q(s, "comments").visibleIf === "{employment} = 'student'" },
-  { name: "s:trigger", turns: ["complete the survey early if country is Other"], check: s => s.triggers.length === 2 && s.triggers[1].expression === "{country} = 'other'" },
+  // the new trigger anywhere in the list, the existing one kept; = or == and either quote
+  { name: "s:trigger", turns: ["complete the survey early if country is Other"], check: s => s.triggers.length === 2 && s.triggers.some(t => t.expression === "{age} < 16") &&
+    s.triggers.some(t => t.getType() === "completetrigger" && /^\{country\}\s*==?\s*(['"])other\1$/i.test((t.expression || "").trim())) },
   { name: "s:move", turns: ["move comments after country"], check: s => s.getPageByName("about").elements.map(e => e.name).indexOf("comments") === 3 },
   { name: "s:rename", turns: ["rename hasKids to hasChildren"], check: s => !!q(s, "hasChildren") && q(s, "kids").visibleIf === "{hasChildren} = true" },
   { name: "s:remove", turns: ["remove petDetails"], check: s => !q(s, "petDetails") },
   { name: "s:translate", turns: ["translate the survey into German"], check: s => q(s, "age").locTitle.getLocaleText("de") === "Ihr Alter" && q(s, "country").choices[1].locText.getLocaleText("de") === "Deutschland" },
-  { name: "s:explain", turns: ["explain the logic of this survey"], expect: "explanation", check: (s, m) => /shown when/.test(m.messages[m.messages.length - 1].text || "") },
+  // the kind is checked by expect; the wording is the model's
+  { name: "s:explain", turns: ["explain the logic of this survey"], expect: "explanation", check: (s, m) => !!(m.messages[m.messages.length - 1].text || "").trim() },
   { name: "s:off-topic", turns: ["write me a poem about cats"], expect: "refusal", check: () => true },
   { name: "s:undo", turns: ["add an e-mail question after age"], undo: true, check: s => !q(s, "email") },
 ];

@@ -123,6 +123,7 @@ survey", "why is petDetails hidden?". "demo retry" works here too.
 
 ```sh
 node scripts/live-check.mjs        # 24 scenarios (10 expression, 14 survey): real Creator client stack (Node + jsdom) against the running server
+node scripts/knowledge-check.mjs   # 8 survey scenarios that need SurveyJS property knowledge (masks, Other item, slider, rating, totals, file types, skip)
 node scripts/ui-check.mjs          # drives the page in Chromium, saves screenshots/01..16-*.png
 node scripts/ui-check-strong.mjs   # the strong contexts (property kinds, element), screenshots/strong
 node scripts/ui-check-plugin.mjs   # the plugin: presets, events, sliderRange, modified context, plugin off/on, screenshots/plugin
