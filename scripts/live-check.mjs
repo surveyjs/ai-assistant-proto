@@ -14,6 +14,9 @@ const { CreatorAIPlugin, AIChatModel, AIProtocolEngine, AIStepClient, openAIChat
 // the AI is a plugin: the creator has no AI option
 const createAICreator = (serviceUrl) => { const c = new SurveyCreatorModel({}); new CreatorAIPlugin(c, { serviceUrl }); return c; };
 const { sampleSurvey } = await import("./sample-survey.mjs");
+const { ConditionRunner } = await import("survey-core");
+// what a condition gives for these answers: checks compare the meaning, not the spelling ({pets} contains 'Dog' = {pets} anyof ['Dog'])
+const holds = (expression, values) => !!expression && new ConditionRunner(expression).runValues(values) === true;
 
 const args = process.argv.slice(2);
 const url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "http://localhost:3010/api/ai";
@@ -81,15 +84,23 @@ const surveyScenarios = [
   { name: "s:add", turns: ["add an e-mail question after age"], check: s => !!q(s, "email") && s.getPageByName("about").elements.map(e => e.name).indexOf("email") === 2 },
   { name: "s:add-page", turns: ["add a page Contact with name, email and phone"], check: s => s.pages.length === 3 && s.pages[2].elements.length === 3 },
   { name: "s:required", turns: ["make income and householdIncome required"], check: s => q(s, "income").isRequired && q(s, "householdIncome").isRequired },
-  { name: "s:logic", turns: ["show comments only if pets is Dog"], check: s => q(s, "comments").visibleIf === "{pets} contains 'Dog'" },
+  { name: "s:logic", turns: ["show comments only if pets is Dog"], check: s => { const e = q(s, "comments").visibleIf;
+    return holds(e, { pets: ["Dog"] }) && holds(e, { pets: ["Cat", "Dog"] }) && !holds(e, { pets: ["Cat"] }) && !holds(e, {}); } },
   { name: "s:panel-logic", turns: ["show kidName only if kidAge is above 2"], check: s => s.getQuestionByName("kids").template.getQuestionByName("kidName").visibleIf === "{panel.kidAge} > 2" },
   { name: "s:retry", turns: ["show comments only if employment is Student (demo retry)"], check: s => q(s, "comments").visibleIf === "{employment} = 'student'" },
-  { name: "s:trigger", turns: ["complete the survey early if country is Other"], check: s => s.triggers.length === 2 && s.triggers[1].expression === "{country} = 'other'" },
+  // the new trigger anywhere in the list, the existing one kept; = or == and either quote
+  { name: "s:trigger", turns: ["complete the survey early if country is Other"], check: s => s.triggers.length === 2 && s.triggers.some(t => t.expression === "{age} < 16") &&
+    s.triggers.some(t => t.getType() === "completetrigger" && /^\{country\}\s*==?\s*(['"])other\1$/i.test((t.expression || "").trim())) },
   { name: "s:move", turns: ["move comments after country"], check: s => s.getPageByName("about").elements.map(e => e.name).indexOf("comments") === 3 },
   { name: "s:rename", turns: ["rename hasKids to hasChildren"], check: s => !!q(s, "hasChildren") && q(s, "kids").visibleIf === "{hasChildren} = true" },
   { name: "s:remove", turns: ["remove petDetails"], check: s => !q(s, "petDetails") },
-  { name: "s:translate", turns: ["translate the survey into German"], check: s => q(s, "age").locTitle.getLocaleText("de") === "Ihr Alter" && q(s, "country").choices[1].locText.getLocaleText("de") === "Deutschland" },
-  { name: "s:explain", turns: ["explain the logic of this survey"], expect: "explanation", check: (s, m) => /shown when/.test(m.messages[m.messages.length - 1].text || "") },
+  // German texts added; the English texts and the choice values stay (any wording of the German)
+  { name: "s:translate", turns: ["translate the survey into German"], check: s => { const age = q(s, "age"), country = q(s, "country");
+    const de = age.locTitle.getLocaleText("de"), deChoice = country.choices[1].locText.getLocaleText("de");
+    return !!de && de !== "Your age" && age.locTitle.getLocaleText("") === "Your age" && !!deChoice && deChoice !== "Germany" &&
+      country.choices[1].value === "de" && country.choices[1].locText.getLocaleText("") === "Germany"; } },
+  // the kind is checked by expect; the wording is the model's
+  { name: "s:explain", turns: ["explain the logic of this survey"], expect: "explanation", check: (s, m) => !!(m.messages[m.messages.length - 1].text || "").trim() },
   { name: "s:off-topic", turns: ["write me a poem about cats"], expect: "refusal", check: () => true },
   { name: "s:undo", turns: ["add an e-mail question after age"], undo: true, check: s => !q(s, "email") },
 ];
