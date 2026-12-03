@@ -92,7 +92,7 @@ with. Browser console: `resetSurvey()` restores it.
 | `SURVEYJS_AI_PROVIDER` | Needs | Notes |
 |---|---|---|
 | `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` by default (`SURVEYJS_AI_MODEL` to change), server-side refusal fallback on |
-| `openai` | `OPENAI_API_KEY` | `gpt-4.1-mini` by default |
+| `openai` | `OPENAI_API_KEY` | `gpt-4.1-mini` by default; for a reasoning model such as `gpt-5.4-mini`, `SURVEYJS_AI_REASONING_EFFORT` (`low`, `medium`, `high`) switches to the Responses API, where the model thinks before it calls a tool |
 | `mock` | nothing | deterministic demo model (below) |
 
 Without `SURVEYJS_AI_PROVIDER` the route picks anthropic, then openai, then mock, by which key is set.

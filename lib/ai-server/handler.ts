@@ -238,19 +238,21 @@ async function runStep(provider: AIProvider, bundle: LoadedBundle, ctx: any, lim
     let terminal = false;
     for (const c of out.toolCalls) {
       const schema = tools.find(t => t.name === c.name);
+      const errors: string[] = !!schema && schema.side === "client" && c.args !== undefined ? validateBySchema(schema.inputSchema, c.args) : [];
       const why = !schema || schema.side !== "client" ? "unknown_tool"
         : c.args === undefined ? "bad_json"
-          : validateBySchema(schema.inputSchema, c.args).length > 0 ? "schema"
+          : errors.length > 0 ? "schema"
             : c.name === "set_property" && String(c.args.value || "").trim() && !new ConditionsParser().parseExpression(String(c.args.value)) ? "unparsable_expression"
               : (c.name === "ask_user" || c.name === "reply") && terminal ? "second_terminal"
                 : kept.length >= caps.toolCallsPerStep ? "too_many_calls" : "";
-      if (why) { dropped.push(why); log({ code: "DROPPED", tool: c.name, why }); continue; }
+      // the retry says what was wrong, so the model can fix the call rather than answer something else
+      if (why) { dropped.push(c.name + ": " + (why === "schema" ? errors.slice(0, 3).join("; ") : why)); log({ code: "DROPPED", tool: c.name, why }); continue; }
       if (c.name === "ask_user" || c.name === "reply") terminal = true;
       kept.push({ id: c.id || crypto.randomUUID(), name: c.name, args: c.args });
     }
     if (kept.length > 0 || retried) return { calls: kept, loaded, usage };
     retried = true;
-    messages.push({ role: "user", content: "Your previous answer was discarded: " + dropped.join(", ") +
+    messages.push({ role: "user", content: "Your previous answer was discarded: " + dropped.join(" | ") +
       ". Answer only with valid calls of the offered tools; expressions in set_property must parse." });
   }
 }

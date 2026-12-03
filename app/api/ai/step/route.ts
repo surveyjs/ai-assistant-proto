@@ -8,12 +8,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // SURVEYJS_AI_PROVIDER: anthropic | openai | mock (default: anthropic with ANTHROPIC_API_KEY, else openai
-// with OPENAI_API_KEY, else mock)
+// with OPENAI_API_KEY, else mock). SURVEYJS_AI_REASONING_EFFORT: OpenAI reasoning models only (gpt-5.x).
 function createProvider(): { provider: AIProvider, name: string } {
   const env = process.env;
   const name = env.SURVEYJS_AI_PROVIDER || (env.ANTHROPIC_API_KEY ? "anthropic" : env.OPENAI_API_KEY ? "openai" : "mock");
   if (name === "anthropic") return { name, provider: createAnthropicProvider(env.SURVEYJS_AI_MODEL || "claude-opus-5-5") };
-  if (name === "openai") return { name, provider: createOpenAIProvider(env.OPENAI_API_KEY || "", env.SURVEYJS_AI_MODEL || "gpt-4.1-mini") };
+  if (name === "openai") return { name, provider: createOpenAIProvider(env.OPENAI_API_KEY || "", env.SURVEYJS_AI_MODEL || "gpt-4.1-mini", env.SURVEYJS_AI_REASONING_EFFORT || undefined) };
   return { name: "mock", provider: createMockProvider() };
 }
 

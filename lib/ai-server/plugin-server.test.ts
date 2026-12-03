@@ -115,3 +115,29 @@ describe("mock: sliderRange", () => {
     expect(other[0].args.question).toContain("colorScheme");
   });
 });
+
+describe("server: a discarded tool call", () => {
+  test("the retry names the schema errors, so the model can fix the call", async () => {
+    const asked: string[] = [];
+    let calls = 0;
+    const provider: AIProvider = async (input) => {
+      calls++;
+      asked.push(String((input.messages[input.messages.length - 1] as any).content || ""));
+      const address = calls === 1 ? { kind: "question", name: "budget" } : { kind: "element", name: "budget" };
+      return { toolCalls: [{ id: "a" + calls, name: "ask_user", args: { question: "Which one?", options: [{ id: "budget", label: "budget", address }] } }], usage: { inputTokens: 0, outputTokens: 0 } };
+    };
+    const logs: Array<any> = [];
+    const handler = createAIHandler({ provider, signingKey: "test-key", bundlePath, log: e => logs.push(e) });
+    const body = {
+      protocol: manifest.protocol[0], creatorVersion: manifest.bundleVersion.split("+")[0], bundleVersion: manifest.bundleVersion,
+      contextType: "property", mode: "propose", requestId: "q1", conversationId: "c1", step: 0, locale: { ui: "en", editing: "" },
+      messages: [{ role: "user", text: "make it nicer", context: propertyContext({}) }],
+    };
+    const events = await (await handler(new Request("http://x/api/ai", { method: "POST", body: JSON.stringify(body) }))).text();
+    expect(calls).toBe(2);
+    expect(asked[1]).toContain("Your previous answer was discarded: ask_user: ");
+    expect(asked[1]).toContain("address.kind");
+    expect(logs).toContainEqual({ code: "DROPPED", tool: "ask_user", why: "schema" });
+    expect(events).toContain("ask_user");
+  });
+});
