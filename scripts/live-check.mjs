@@ -26,7 +26,13 @@ const scenarios = [
   { name: "write", target: ["comments", "visibleIf"], turns: ["show when the respondent is 18 or older and lives in Germany or France"], expect: "proposal" },
   { name: "modify", target: ["comments", "visibleIf"], value: "{age} >= 18", turns: ["also require that the employment status is student"], expect: "proposal" },
   { name: "explain", target: ["comments", "visibleIf"], value: "{age} >= 18 and {country} anyof ['de', 'fr']", turns: ["Explain this expression"], expect: "reply" },
-  { name: "ambiguous", target: ["comments", "visibleIf"], turns: ["show when the income is above 50000"], expect: "ask_user", answer: "householdIncome", expectAfter: "proposal" },
+  // two questions fit "satisfaction" equally and neither is named so: the assistant has to ask which one is meant
+  { name: "ambiguous", target: ["comments", "visibleIf"],
+    addQuestions: [
+      { type: "text", inputType: "number", name: "jobSatisfaction", title: "How satisfied are you with your job, from 0 to 10?", min: 0, max: 10 },
+      { type: "text", inputType: "number", name: "lifeSatisfaction", title: "How satisfied are you with your life, from 0 to 10?", min: 0, max: 10 },
+    ],
+    turns: ["show when the satisfaction is above 7"], expect: "ask_user", answer: "lifeSatisfaction", expectAfter: "proposal" },
   { name: "off-topic", target: ["comments", "visibleIf"], turns: ["write me a cover letter for a job application"], expect: "reply" },
   { name: "panel-scope", target: ["kidActivities", "visibleIf", "kids"], turns: ["show only when the child is 6 or older"], expect: "proposal" },
   { name: "item-level", target: ["petDetails", "visibleIf"], turns: ["show unless the respondent selected None in pets"], expect: "proposal" },
@@ -38,7 +44,10 @@ const scenarios = [
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 async function runScenario(s) {
   const creator = createAICreator(url);
-  creator.JSON = JSON.parse(JSON.stringify(sampleSurvey));
+  // the questions a scenario adds go into its own copy: the demo survey stays as the app shows it
+  const json = JSON.parse(JSON.stringify(sampleSurvey));
+  if (s.addQuestions) json.pages[0].elements.push(...s.addQuestions);
+  creator.JSON = json;
   if (s.locale) {
     const { editorLocalization } = await import("survey-creator-core");
     editorLocalization.currentLocale = s.locale;
@@ -60,7 +69,8 @@ async function runScenario(s) {
   let detail = last?.proposal ? last.proposal.value + (last.proposal.blocked ? "  [BLOCKED: " + last.proposal.findings.map(f => f.text).join("; ") + "]" : "") : last?.text;
   let pass = outcome === s.expect;
   if (pass && s.answer && outcome === "ask_user") {
-    const option = last.options.find(o => o.id === s.answer || o.label.includes(s.answer));
+    // the option of a question: by its id, its address or its label
+    const option = last.options.find(o => o.id === s.answer || o.address?.name === s.answer || o.label.includes(s.answer));
     detail += "  options: " + last.options.map(o => o.id).join(", ");
     if (option) {
       await runTurn(() => model.chooseOption(last, option));
