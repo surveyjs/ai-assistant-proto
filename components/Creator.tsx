@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { SurveyCreator, SurveyCreatorComponent } from "survey-creator-react";
 import { CreatorAIPlugin, aiDefaultTabs } from "survey-creator-core/ai";
+import { settings } from "survey-core";
 import type { ICreatorAIPluginOptions } from "survey-creator-core/ai";
 import "survey-core/survey-core.css";
 import "survey-creator-core/survey-creator-core.css";
@@ -10,6 +11,9 @@ import "survey-creator-core/survey-creator-core.css";
 import "survey-creator-core/ai.css";
 import { sampleSurvey } from "./sample-survey";
 import { setupAIContexts } from "./ai-contexts";
+
+// one AI server for the whole page: the Filter Control's AI filter (Preview) and the AI plugin, which takes it by default
+settings.ai.serviceUrl = "/api/ai";
 
 const STORAGE_KEY = "ai-assistant-proto-survey";
 const PRESET_KEY = "ai-assistant-proto-ai-preset";
@@ -43,7 +47,7 @@ function createCreator(): SurveyCreator {
 // The AI assistant is a plugin: the creator itself has no AI option. Off = ai.dispose(); on = a new plugin.
 function createAIPlugin(creator: SurveyCreator, preset: string): CreatorAIPlugin {
   const options = (aiPresets.find(p => p.id === preset) || aiPresets[0]).options;
-  const ai = new CreatorAIPlugin(creator, { serviceUrl: "/api/ai", ...options });
+  const ai = new CreatorAIPlugin(creator, { ...options });
   // where a host adds auth headers or redacts the context
   ai.onRequestSending.add((_, o) => {
     o.headers["X-Demo-Client"] = "ai-assistant-proto";

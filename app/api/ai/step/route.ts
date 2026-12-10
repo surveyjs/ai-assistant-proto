@@ -1,8 +1,7 @@
-import path from "node:path";
-import { createAIHandler, type AIProvider } from "@/lib/ai-server/handler";
-import { createOpenAIProvider } from "@/lib/ai-server/openai";
-import { createAnthropicProvider } from "@/lib/ai-server/anthropic";
-import { createMockProvider } from "@/lib/ai-server/mock";
+import { createAIHandler, type AIProvider } from "survey-ai-server";
+import { createAnthropicProvider } from "survey-ai-server/providers/anthropic";
+import { createMockProvider } from "survey-ai-server/providers/mock";
+import { createOpenAIProvider } from "survey-ai-server/providers/openai";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,14 +19,14 @@ function createProvider(): { provider: AIProvider, name: string } {
 const { provider, name } = createProvider();
 console.log("[ai] provider:", name);
 
-// The whole server side of the example: the protocol handler with one provider. Auth and rate-limit
-// hooks would go here (optional options of createAIHandler).
+// The whole server side of the example: survey-ai-server's handler with one provider. The prompts are the package's;
+// SURVEYJS_AI_BUNDLE_PATH points to an own bundle. Auth and rate-limit hooks would go here (see the package's README).
 const handler = createAIHandler({
   provider,
   signingKey: process.env.SURVEYJS_AI_SIGNING_KEY || "",
-  bundlePath: process.env.SURVEYJS_AI_BUNDLE_PATH || path.join(process.cwd(), "node_modules", "survey-creator-core", "ai", "bundle"),
+  bundlePath: process.env.SURVEYJS_AI_BUNDLE_PATH || undefined,
   log: (e) => console.log("[ai]", JSON.stringify(e)),
-  onUsage: ({ step, usage }) => console.log(`[ai] step ${step}: ${usage.inputTokens} in / ${usage.outputTokens} out`),
+  onUsage: ({ contextType, step, usage }) => console.log(`[ai] ${contextType} step ${step}: ${usage.inputTokens} in / ${usage.outputTokens} out`),
 });
 
 export async function POST(req: Request) {

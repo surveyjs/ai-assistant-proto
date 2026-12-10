@@ -10,11 +10,11 @@ for (const k of ["window", "document", "navigator", "HTMLElement", "Element", "N
 if (!globalThis.requestAnimationFrame) globalThis.requestAnimationFrame = (f) => setTimeout(f, 0);
 
 const { SurveyCreatorModel } = await import("survey-creator-core");
-const { CreatorAIPlugin, AIChatModel, AIProtocolEngine, AIStepClient, openAIChat } = await import("survey-creator-core/ai");
+const { CreatorAIPlugin, AIChatModel, AIProtocolEngine, openAIChat } = await import("survey-creator-core/ai");
 // the AI is a plugin: the creator has no AI option
 const createAICreator = (serviceUrl) => { const c = new SurveyCreatorModel({}); new CreatorAIPlugin(c, { serviceUrl }); return c; };
 const { sampleSurvey } = await import("./sample-survey.mjs");
-const { ConditionRunner } = await import("survey-core");
+const { ConditionRunner, AIStepClient, settings, SurveyModel } = await import("survey-core");
 // what a condition gives for these answers: checks compare the meaning, not the spelling ({pets} contains 'Dog' = {pets} anyof ['Dog'])
 const holds = (expression, values) => !!expression && new ConditionRunner(expression).runValues(values) === true;
 
@@ -131,6 +131,51 @@ async function runSurveyScenario(s) {
   return { name: s.name, pass, outcome, steps: steps.length, ms: Date.now() - started, detail };
 }
 
+// The Filter Control's AI filter (survey-core, contextType "filter"): the path of the Preview tab and of a published
+// form, against the running server. f:preset: the same context from Survey Creator's chat for a preset's expression.
+const filterFields = [
+  { name: "name" },
+  { name: "country", fieldType: "dropdown", choices: [{ value: "de", text: "Germany" }, { value: "fr", text: "France" }] },
+  { name: "age", fieldType: "text", inputType: "number" },
+];
+const filterScenarios = [
+  { name: "f:number", text: "age above 18", expect: { field: "age", operator: "greater", value: 18 } },
+  { name: "f:choice", text: "customers from Germany", expect: { field: "country", operator: "equal", value: "de" } },
+  { name: "f:retry", text: "customers from Germany (demo retry)", expect: { field: "country", operator: "equal", value: "de" }, steps: 2 },
+];
+async function runFilterScenario(s) {
+  const steps = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u, init) => { steps.push(JSON.parse(init.body).step); return realFetch(u, init); };
+  settings.ai.serviceUrl = url;
+  const started = Date.now();
+  try {
+    const survey = new SurveyModel({ elements: [{ type: "filter", name: "f1", fields: filterFields }] });
+    const res = await new Promise(resolve => survey.getQuestionByName("f1").createAIRequest().generate(s.text, resolve));
+    const c = (res.conditions || [])[0];
+    const pass = res.status === "answer" && !!c && c.field === s.expect.field && c.operator === s.expect.operator && c.value === s.expect.value &&
+      (!s.steps || steps.length === s.steps);
+    return { name: s.name, pass, outcome: res.status, steps: steps.length, ms: Date.now() - started, detail: JSON.stringify(res.conditions || res.error || res.explanation) };
+  } finally {
+    globalThis.fetch = realFetch;
+    settings.ai.serviceUrl = "";
+  }
+}
+async function runPresetScenario() {
+  const creator = createAICreator(url);
+  creator.JSON = { elements: [{ type: "filter", name: "f1", fields: filterFields, presets: [{ name: "p1", expression: "" }] }] };
+  const preset = creator.survey.getQuestionByName("f1").presets[0];
+  const steps = [];
+  const client = new AIStepClient(url, async (u, init) => { steps.push(JSON.parse(init.body).step); return fetch(u, init); });
+  const model = openAIChat(creator, { obj: preset, propertyName: "expression", writeValue: v => { preset.expression = v; } }, new AIProtocolEngine(creator, client));
+  const started = Date.now();
+  model.send("age above 18");
+  for (let i = 0; i < 1200 && (model.state === "sending" || model.state === "streaming"); i++) await wait(50);
+  const last = model.messages[model.messages.length - 1];
+  const value = last?.proposal?.value;
+  return { name: "f:preset", pass: model.state === "proposal" && value === "{age} > 18", outcome: model.state, steps: steps.length, ms: Date.now() - started, detail: value || last?.text };
+}
+
 let failed = 0;
 const report = r => {
   if (!r.pass) failed++;
@@ -138,5 +183,7 @@ const report = r => {
 };
 for (const s of scenarios.filter(x => !only || x.name.includes(only))) report(await runScenario(s));
 for (const s of surveyScenarios.filter(x => !only || x.name.includes(only))) report(await runSurveyScenario(s));
+for (const s of filterScenarios.filter(x => !only || x.name.includes(only))) report(await runFilterScenario(s));
+if (!only || "f:preset".includes(only)) report(await runPresetScenario());
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);
