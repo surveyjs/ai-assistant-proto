@@ -4,18 +4,25 @@ import { useEffect, useState } from "react";
 import { SurveyCreator, SurveyCreatorComponent } from "survey-creator-react";
 import { CreatorAIPlugin, aiDefaultTabs } from "survey-creator-core/ai";
 import type { ICreatorAIPluginOptions } from "survey-creator-core/ai";
+import { surveyCorePrompts } from "survey-core/ai-prompts";
+import { creatorPrompts } from "survey-creator-core/ai-prompts";
 import "survey-core/survey-core.css";
 import "survey-creator-core/survey-creator-core.css";
 // the AI plugin's own styles (its own bundle, like collaboration)
 import "survey-creator-core/ai.css";
 import { sampleSurvey } from "./sample-survey";
 import { setupAIContexts } from "./ai-contexts";
+import { sendPromptToModel } from "./local-prompt";
 
-// the AI server of the page: the plugin's steps and the Filter Controls of its Preview go there
+// The two prompt assemblies of one API. Server: the AI server (/api/ai, survey-ai-server) builds the prompts; the
+// plugin's steps and the Filter Controls of its Preview go there. Local: the browser builds them from the same bundles
+// and onPrompt sends them to the model (/api/llm).
 const serviceUrl = "/api/ai";
+const aiPrompts = [surveyCorePrompts, creatorPrompts];
 
 const STORAGE_KEY = "ai-assistant-proto-survey";
 const PRESET_KEY = "ai-assistant-proto-ai-preset";
+const LOCAL_KEY = "ai-assistant-proto-ai-local";
 
 // The presets of the "AI setup" bar: each is one ai.updateOptions(...) call. Every preset sets every option, so
 // switching between them never keeps a value of the previous one.
@@ -44,9 +51,11 @@ function createCreator(): SurveyCreator {
 }
 
 // The AI assistant is a plugin: the creator itself has no AI option. Off = ai.dispose(); on = a new plugin.
-function createAIPlugin(creator: SurveyCreator, preset: string): CreatorAIPlugin {
+function createAIPlugin(creator: SurveyCreator, preset: string, local: boolean): CreatorAIPlugin {
   const options = (aiPresets.find(p => p.id === preset) || aiPresets[0]).options;
-  const ai = new CreatorAIPlugin(creator, { ...options, serviceUrl });
+  const ai = new CreatorAIPlugin(creator, { ...options, serviceUrl, prompts: local ? aiPrompts : undefined });
+  // the local assembly's model call is the application's; the plugin raises onPrompt only when it has prompts
+  ai.onPrompt.add(sendPromptToModel);
   // where a host adds auth headers or redacts the context
   ai.onRequestSending.add((_, o) => {
     o.headers["X-Demo-Client"] = "ai-assistant-proto";
@@ -68,8 +77,20 @@ function storePreset(value: string): void {
   url.searchParams.set("ai", value);
   window.history.replaceState(null, "", url.toString());
 }
+// the assembly from the URL (?local=1 or 0) wins over the stored one
+function initialLocal(): boolean {
+  if (typeof window === "undefined") return false;
+  const fromUrl = new URLSearchParams(window.location.search).get("local");
+  return (fromUrl !== null ? fromUrl : window.localStorage.getItem(LOCAL_KEY)) === "1";
+}
+function storeLocal(value: boolean): void {
+  window.localStorage.setItem(LOCAL_KEY, value ? "1" : "0");
+  const url = new URL(window.location.href);
+  url.searchParams.set("local", value ? "1" : "0");
+  window.history.replaceState(null, "", url.toString());
+}
 
-function AISetupBar(props: { preset: string, lastPreset: string, onPreset: (id: string) => void, onToggle: () => void }) {
+function AISetupBar(props: { preset: string, lastPreset: string, onPreset: (id: string) => void, onToggle: () => void, local: boolean, onLocal: (local: boolean) => void }) {
   const off = props.preset === "off";
   const button = (active: boolean): React.CSSProperties => ({
     padding: "3px 10px", border: "1px solid " + (active ? "#19b394" : "#ccc"), borderRadius: 4, cursor: "pointer",
@@ -83,6 +104,10 @@ function AISetupBar(props: { preset: string, lastPreset: string, onPreset: (id: 
           onClick={() => props.onPreset(p.id)}>{p.title}</button>
       ))}
       <span style={{ flex: "1 1 auto" }}></span>
+      <b style={{ marginRight: 4 }}>Prompt</b>
+      <button data-mode="server" style={button(!props.local)} onClick={() => props.onLocal(false)}>Server</button>
+      <button data-mode="local" style={button(props.local)} onClick={() => props.onLocal(true)}>Local</button>
+      <span style={{ width: 12 }}></span>
       <button data-preset="toggle" style={button(false)} onClick={props.onToggle}>{off ? "Plugin off - turn on" : "Plugin on - turn off"}</button>
     </div>
   );
@@ -93,15 +118,20 @@ export default function Creator() {
   const [preset, setPreset] = useState<string>(initialPreset);
   const [lastPreset, setLastPreset] = useState<string>(() => { const p = initialPreset(); return p === "off" ? "all" : p; });
   const [ai, setAI] = useState<CreatorAIPlugin | undefined>(undefined);
+  const [local, setLocal] = useState<boolean>(initialLocal);
   // the plugin follows the preset: created once, updated in place, disposed when switched off
   useEffect(() => {
     if (preset === "off") {
       if (!!ai) { ai.dispose(); setAI(undefined); }
       return;
     }
-    if (!ai || ai.isDisposed) { setAI(createAIPlugin(creator, preset)); return; }
+    if (!ai || ai.isDisposed) { setAI(createAIPlugin(creator, preset, local)); return; }
     ai.updateOptions((aiPresets.find(p => p.id === preset) || aiPresets[0]).options);
   }, [preset, ai, creator]);
+  // the assembly follows the switch in place: prompts on (local) or off (the AI server); Preview takes it when it opens next
+  useEffect(() => {
+    if (!!ai && !ai.isDisposed && ai.isLocal !== local) ai.updateOptions({ prompts: local ? aiPrompts : null });
+  }, [local, ai]);
   useEffect(() => {
     // console / UI-check helpers (set here: StrictMode runs the useState initializer twice)
     (window as any).creator = creator;
@@ -109,6 +139,7 @@ export default function Creator() {
     (window as any).resetSurvey = () => { window.localStorage.removeItem(STORAGE_KEY); creator.JSON = sampleSurvey; };
   }, [creator, ai]);
   const choose = (id: string) => { setPreset(id); setLastPreset(id); storePreset(id); };
+  const chooseLocal = (value: boolean) => { setLocal(value); storeLocal(value); };
   const toggle = () => {
     const next = preset === "off" ? lastPreset : "off";
     setPreset(next);
@@ -116,7 +147,7 @@ export default function Creator() {
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <AISetupBar preset={preset} lastPreset={lastPreset} onPreset={choose} onToggle={toggle} />
+      <AISetupBar preset={preset} lastPreset={lastPreset} onPreset={choose} onToggle={toggle} local={local} onLocal={chooseLocal} />
       <div style={{ flex: "1 1 auto", minHeight: 0 }}>
         <SurveyCreatorComponent creator={creator} />
       </div>

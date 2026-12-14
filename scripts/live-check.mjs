@@ -1,6 +1,7 @@
 // Live scenarios: the real client stacks (survey-creator-core and survey-core in Node: context, restrictions, agent
-// loop, tools, validation) against the running app. The steps go to /api/ai, where survey-ai-server builds the prompts.
-// Usage: node scripts/live-check.mjs [--url http://localhost:3010/api/ai] [--only name]
+// loop, tools, validation) against the running app. Server assembly (default): the steps go to /api/ai, where
+// survey-ai-server builds the prompts. --local: the plugins build them here and onPrompt posts each to the app's /api/llm.
+// Usage: node scripts/live-check.mjs [--url http://localhost:3010/api/ai] [--local] [--only name]
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
@@ -12,6 +13,8 @@ if (!globalThis.requestAnimationFrame) globalThis.requestAnimationFrame = (f) =>
 const { SurveyCreatorModel } = await import("survey-creator-core");
 const { CreatorAIPlugin, AIChatModel, AIProtocolEngine, openAIChat } = await import("survey-creator-core/ai");
 const { AIStepClient, SurveyAIPlugin } = await import("survey-core/ai");
+const { surveyCorePrompts } = await import("survey-core/ai-prompts");
+const { creatorPrompts } = await import("survey-creator-core/ai-prompts");
 const { sampleSurvey } = await import("./sample-survey.mjs");
 const { ConditionRunner, SurveyModel } = await import("survey-core");
 // what a condition gives for these answers: checks compare the meaning, not the spelling ({pets} contains 'Dog' = {pets} anyof ['Dog'])
@@ -21,14 +24,27 @@ const args = process.argv.slice(2);
 const url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "http://localhost:3010/api/ai";
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : "";
 
-// the AI is a plugin: the creator has no AI option
+const local = args.includes("--local");
+const llmUrl = new URL("/api/llm", url).toString();
+
+// --local: the model call of the local assembly - the neutral prompt to /api/llm, its calls back (PROTOCOL.md §12);
+// steps lists the protocol steps the prompts were for: one request per step (its model calls share it; step numbers
+// start again with each message of the author)
+const sendToModel = (steps) => (_, o) => {
+  if (steps.indexOf(o.request) < 0) steps.push(o.request);
+  fetch(llmUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o.prompt), signal: o.signal })
+    .then(async res => { const answer = await res.json().catch(() => ({})); if (!res.ok) throw new Error(answer.error || "HTTP " + res.status); o.callback(answer); })
+    .catch(e => o.callback({ error: e.message }));
+};
+// the AI is a plugin: the creator has no AI option. --local: prompts and onPrompt instead of the AI server
 function createAICreator(steps) {
   const creator = new SurveyCreatorModel({});
-  const ai = new CreatorAIPlugin(creator, { serviceUrl: url });
+  const ai = new CreatorAIPlugin(creator, local ? { prompts: [surveyCorePrompts, creatorPrompts] } : { serviceUrl: url });
+  if (local) ai.onPrompt.add(sendToModel(steps));
   return { creator, ai };
 }
-// a conversation's transport: the AI server's steps, counted on the wire
-const engineOf = (creator, ai, steps) => new AIProtocolEngine(creator,
+// a conversation's transport: the AI server's steps, counted on the wire; or the plugin's local step client
+const engineOf = (creator, ai, steps) => new AIProtocolEngine(creator, local ? ai.createStepClient() :
   new AIStepClient(url, async (u, init) => { steps.push(JSON.parse(init.body).step); return fetch(u, init); }));
 
 const scenarios = [
@@ -153,12 +169,13 @@ const filterScenarios = [
 async function runFilterScenario(s) {
   const steps = [];
   const realFetch = globalThis.fetch;
-  globalThis.fetch = async (u, init) => { steps.push(JSON.parse(init.body).step); return realFetch(u, init); };
+  if (!local) globalThis.fetch = async (u, init) => { steps.push(JSON.parse(init.body).step); return realFetch(u, init); };
   const started = Date.now();
   try {
     const survey = new SurveyModel({ elements: [{ type: "filter", name: "f1", fields: filterFields }] });
     // a form's Filter Controls ask AI through SurveyAIPlugin
-    new SurveyAIPlugin(survey, { serviceUrl: url });
+    const plugin = new SurveyAIPlugin(survey, local ? { prompts: surveyCorePrompts } : { serviceUrl: url });
+    if (local) plugin.onPrompt.add(sendToModel(steps));
     const res = await new Promise(resolve => survey.getQuestionByName("f1").createAIRequest().generate(s.text, resolve));
     const c = (res.conditions || [])[0];
     const pass = res.status === "answer" && !!c && c.field === s.expect.field && c.operator === s.expect.operator && c.value === s.expect.value &&
@@ -187,6 +204,7 @@ const report = r => {
   if (!r.pass) failed++;
   console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.name.padEnd(14)} ${r.outcome.padEnd(20)} steps=${r.steps} ${String(r.ms).padStart(6)}ms  ${String(r.detail || "").replace(/\s+/g, " ").substring(0, 220)}`);
 };
+console.log(local ? "local assembly: the prompts are built here, the model is " + llmUrl : "server assembly: " + url);
 for (const s of scenarios.filter(x => !only || x.name.includes(only))) report(await runScenario(s));
 for (const s of surveyScenarios.filter(x => !only || x.name.includes(only))) report(await runSurveyScenario(s));
 for (const s of filterScenarios.filter(x => !only || x.name.includes(only))) report(await runFilterScenario(s));
