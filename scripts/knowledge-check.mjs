@@ -12,7 +12,7 @@ if (!globalThis.requestAnimationFrame) globalThis.requestAnimationFrame = (f) =>
 
 const { SurveyCreatorModel } = await import("survey-creator-core");
 const { CreatorAIPlugin, AIChatModel, AIProtocolEngine } = await import("survey-creator-core/ai");
-const { AIStepClient } = await import("survey-core");
+const { AIStepClient } = await import("survey-core/ai");
 // the AI is a plugin: the creator has no AI option
 const createAICreator = (serviceUrl) => { const c = new SurveyCreatorModel({}); new CreatorAIPlugin(c, { serviceUrl }); return c; };
 const { sampleSurvey } = await import("./sample-survey.mjs");

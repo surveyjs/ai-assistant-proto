@@ -1,5 +1,5 @@
-// Live scenarios: the real Creator client stack (survey-creator-core in Node: context, restrictions,
-// agent loop, tools, validation) against the running app's /api/ai with the real model.
+// Live scenarios: the real client stacks (survey-creator-core and survey-core in Node: context, restrictions, agent
+// loop, tools, validation) against the running app. The steps go to /api/ai, where survey-ai-server builds the prompts.
 // Usage: node scripts/live-check.mjs [--url http://localhost:3010/api/ai] [--only name]
 import { JSDOM } from "jsdom";
 
@@ -11,16 +11,25 @@ if (!globalThis.requestAnimationFrame) globalThis.requestAnimationFrame = (f) =>
 
 const { SurveyCreatorModel } = await import("survey-creator-core");
 const { CreatorAIPlugin, AIChatModel, AIProtocolEngine, openAIChat } = await import("survey-creator-core/ai");
-// the AI is a plugin: the creator has no AI option
-const createAICreator = (serviceUrl) => { const c = new SurveyCreatorModel({}); new CreatorAIPlugin(c, { serviceUrl }); return c; };
+const { AIStepClient, SurveyAIPlugin } = await import("survey-core/ai");
 const { sampleSurvey } = await import("./sample-survey.mjs");
-const { ConditionRunner, AIStepClient, settings, SurveyModel } = await import("survey-core");
+const { ConditionRunner, SurveyModel } = await import("survey-core");
 // what a condition gives for these answers: checks compare the meaning, not the spelling ({pets} contains 'Dog' = {pets} anyof ['Dog'])
 const holds = (expression, values) => !!expression && new ConditionRunner(expression).runValues(values) === true;
 
 const args = process.argv.slice(2);
 const url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "http://localhost:3010/api/ai";
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : "";
+
+// the AI is a plugin: the creator has no AI option
+function createAICreator(steps) {
+  const creator = new SurveyCreatorModel({});
+  const ai = new CreatorAIPlugin(creator, { serviceUrl: url });
+  return { creator, ai };
+}
+// a conversation's transport: the AI server's steps, counted on the wire
+const engineOf = (creator, ai, steps) => new AIProtocolEngine(creator,
+  new AIStepClient(url, async (u, init) => { steps.push(JSON.parse(init.body).step); return fetch(u, init); }));
 
 const scenarios = [
   { name: "write", target: ["comments", "visibleIf"], turns: ["show when the respondent is 18 or older and lives in Germany or France"], expect: "proposal" },
@@ -43,7 +52,8 @@ const scenarios = [
 
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 async function runScenario(s) {
-  const creator = createAICreator(url);
+  const steps = [];
+  const { creator, ai } = createAICreator(steps);
   // the questions a scenario adds go into its own copy: the demo survey stays as the app shows it
   const json = JSON.parse(JSON.stringify(sampleSurvey));
   if (s.addQuestions) json.pages[0].elements.push(...s.addQuestions);
@@ -55,9 +65,7 @@ async function runScenario(s) {
   let obj = creator.survey.getQuestionByName(s.target[0]);
   if (!obj && s.target[2]) obj = creator.survey.getQuestionByName(s.target[2]).template.getQuestionByName(s.target[0]);
   if (s.value) obj[s.target[1]] = s.value;
-  const steps = [];
-  const client = new AIStepClient(url, async (u, init) => { steps.push(JSON.parse(init.body).step); return fetch(u, init); });
-  const model = openAIChat(creator, { obj, propertyName: s.target[1], writeValue: v => { obj[s.target[1]] = v; } }, new AIProtocolEngine(creator, client));
+  const model = openAIChat(creator, { obj, propertyName: s.target[1], writeValue: v => { obj[s.target[1]] = v; } }, engineOf(creator, ai, steps));
   const started = Date.now();
   const runTurn = async (fn) => {
     fn();
@@ -115,11 +123,10 @@ const surveyScenarios = [
   { name: "s:undo", turns: ["add an e-mail question after age"], undo: true, check: s => !q(s, "email") },
 ];
 async function runSurveyScenario(s) {
-  const creator = createAICreator(url);
-  creator.JSON = JSON.parse(JSON.stringify(sampleSurvey));
   const steps = [];
-  const client = new AIStepClient(url, async (u, init) => { steps.push(JSON.parse(init.body).step); return fetch(u, init); });
-  const model = new AIChatModel(creator, undefined, new AIProtocolEngine(creator, client), "survey");
+  const { creator, ai } = createAICreator(steps);
+  creator.JSON = JSON.parse(JSON.stringify(sampleSurvey));
+  const model = new AIChatModel(creator, undefined, engineOf(creator, ai, steps), "survey");
   const started = Date.now();
   model.send(s.turns[0]);
   for (let i = 0; i < 1200 && model.isBusy; i++) await wait(50);
@@ -147,10 +154,11 @@ async function runFilterScenario(s) {
   const steps = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, init) => { steps.push(JSON.parse(init.body).step); return realFetch(u, init); };
-  settings.ai.serviceUrl = url;
   const started = Date.now();
   try {
     const survey = new SurveyModel({ elements: [{ type: "filter", name: "f1", fields: filterFields }] });
+    // a form's Filter Controls ask AI through SurveyAIPlugin
+    new SurveyAIPlugin(survey, { serviceUrl: url });
     const res = await new Promise(resolve => survey.getQuestionByName("f1").createAIRequest().generate(s.text, resolve));
     const c = (res.conditions || [])[0];
     const pass = res.status === "answer" && !!c && c.field === s.expect.field && c.operator === s.expect.operator && c.value === s.expect.value &&
@@ -158,16 +166,14 @@ async function runFilterScenario(s) {
     return { name: s.name, pass, outcome: res.status, steps: steps.length, ms: Date.now() - started, detail: JSON.stringify(res.conditions || res.error || res.explanation) };
   } finally {
     globalThis.fetch = realFetch;
-    settings.ai.serviceUrl = "";
   }
 }
 async function runPresetScenario() {
-  const creator = createAICreator(url);
+  const steps = [];
+  const { creator, ai } = createAICreator(steps);
   creator.JSON = { elements: [{ type: "filter", name: "f1", fields: filterFields, presets: [{ name: "p1", expression: "" }] }] };
   const preset = creator.survey.getQuestionByName("f1").presets[0];
-  const steps = [];
-  const client = new AIStepClient(url, async (u, init) => { steps.push(JSON.parse(init.body).step); return fetch(u, init); });
-  const model = openAIChat(creator, { obj: preset, propertyName: "expression", writeValue: v => { preset.expression = v; } }, new AIProtocolEngine(creator, client));
+  const model = openAIChat(creator, { obj: preset, propertyName: "expression", writeValue: v => { preset.expression = v; } }, engineOf(creator, ai, steps));
   const started = Date.now();
   model.send("age above 18");
   for (let i = 0; i < 1200 && (model.state === "sending" || model.state === "streaming"); i++) await wait(50);
