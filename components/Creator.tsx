@@ -128,9 +128,23 @@ export default function Creator() {
     if (!ai || ai.isDisposed) { setAI(createAIPlugin(creator, preset, local)); return; }
     ai.updateOptions((aiPresets.find(p => p.id === preset) || aiPresets[0]).options);
   }, [preset, ai, creator]);
-  // the assembly follows the switch in place: prompts on (local) or off (the AI server); Preview takes it when it opens next
+  // the assembly follows the switch in place: prompts on (local) or off (the AI server); Preview takes it when it opens next.
+  // To the AI server, a conversation that has turns starts again: the server takes only the turns it signed, and the
+  // turns built in the browser are not signed
   useEffect(() => {
-    if (!!ai && !ai.isDisposed && ai.isLocal !== local) ai.updateOptions({ prompts: local ? aiPrompts : null });
+    if (!ai || ai.isDisposed || ai.isLocal === local) return;
+    ai.updateOptions({ prompts: local ? aiPrompts : null });
+    const panel = ai.panel;
+    const chat = panel.chat;
+    if (local || !chat || chat.isDisposed || !chat.hasMessages) return;
+    const visible = panel.visible;
+    if (!!panel.startSurveyConversation()) {
+      panel.visible = visible;
+    } else {
+      // no survey conversation here (the contexts option): the old one goes, the toolbar or an AI button starts the next
+      panel.close();
+      chat.dispose();
+    }
   }, [local, ai]);
   useEffect(() => {
     // console / UI-check helpers (set here: StrictMode runs the useState initializer twice)

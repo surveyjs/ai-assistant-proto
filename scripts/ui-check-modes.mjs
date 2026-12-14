@@ -84,6 +84,24 @@ for (const mode of ["server", "local"]) {
   check("switch: no page errors", errors.length === 0, errors.join(" | "));
   await page.close();
 }
+// Local -> Server in a conversation that has a turn: the turns built in the browser are not signed, so the next
+// request must still succeed and go to the AI server
+{
+  const { page, errors, calls } = await open(true);
+  check("switch back: the survey assistant in the local assembly", await askAssistant(page, "add an e-mail question after age", "email"));
+  await page.click("[data-mode=server]");
+  await page.waitForFunction(() => !window.aiPlugin.isLocal, null, { timeout: 10000 });
+  calls.length = 0;
+  await page.fill(".svc-ai-chat textarea", "make income and householdIncome required");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => !!window.creator.survey.getQuestionByName("income").isRequired, null, { timeout: 30000 }).catch(() => {});
+  await page.waitForFunction(() => !document.querySelector(".svc-ai-chat__spinner"), null, { timeout: 30000 });
+  await page.screenshot({ path: path.join(out, "switch-back-server.png") });
+  check("switch back: the next request after Local -> Server succeeds", await page.evaluate(() => !!window.creator.survey.getQuestionByName("income").isRequired));
+  check("switch back: it went to /api/ai/step", onlyTo(calls, "/api/ai/step"), calls.join(" "));
+  check("switch back: no page errors", errors.length === 0, errors.join(" | "));
+  await page.close();
+}
 await browser.close();
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} checks passed`);

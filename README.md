@@ -78,7 +78,8 @@ kind it does not know.
 ## Two prompt assemblies (the **Prompt** switch)
 
 The same plugin, contexts and checks; only the place where the prompt is built differs. The **Prompt** switch of the
-"AI setup" bar changes it live (`?local=1`); the Preview takes it when it opens next.
+"AI setup" bar changes it live (`?local=1`); the Preview takes it when it opens next. Switching to Server starts a new
+conversation when the current one has turns: the AI server takes only the turns it signed.
 
 - **Server** (`CreatorAIPlugin({ serviceUrl: "/api/ai" })`): the browser sends its contexts; the route builds the
   prompt and calls the model.
