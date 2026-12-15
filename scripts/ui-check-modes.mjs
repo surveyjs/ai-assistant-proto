@@ -73,6 +73,18 @@ for (const mode of ["server", "local", "raw"]) {
   check(`${mode}: no page errors`, errors.length === 0, errors.join(" | "));
   await page.close();
 }
+// raw: an endpoint status the adapter cannot read (its own 401, with a body that is not the model API's) is an error at
+// once - not a text answer that the core asks again
+{
+  const { page, errors, calls } = await open("raw");
+  await page.route("**/api/llm-raw/anthropic", r => r.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ title: "Unauthorized", status: 401 }) }));
+  calls.length = 0;
+  const res = await askPreviewFilter(page);
+  check("raw 401: the Filter Control gets the endpoint's status", res.status === "error" && String(res.error).includes("The model endpoint answered 401"), JSON.stringify(res));
+  check("raw 401: one request, no retry", calls.length === 1, calls.join(" "));
+  check("raw 401: no page errors", errors.length === 0, errors.join(" | "));
+  await page.close();
+}
 // the Prompt switch without a reload: server -> local, the next request goes to /api/llm
 {
   const { page, errors, calls } = await open("server");

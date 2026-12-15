@@ -30,9 +30,12 @@ export const rawAPIs = Object.keys(rawAdapters);
 export function sendRawPromptToModel(api: string, options: AIPromptEvent): void {
   const adapter = rawAdapters[api];
   fetch("/api/llm-raw/" + api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(adapter.toRequest(options.prompt)), signal: options.signal })
-    // the API's answer as is - an error body too: the adapter reads either
-    .then(res => res.json().catch(() => ({ error: { message: "The model endpoint answered " + res.status } })))
-    .then(raw => options.callback(adapter.fromResponse(raw)))
+    // the API's answer as is - an error body too: the adapter reads either; a status it cannot read (the endpoint's own
+    // 401 or 502) must not pass for a text answer, which the core would ask again
+    .then(res => res.json().catch(() => ({})).then(raw => {
+      const answer = adapter.fromResponse(raw);
+      options.callback(!res.ok && !("error" in answer) ? { error: "The model endpoint answered " + res.status } : answer);
+    }))
     .catch((e: Error) => {
       if (e.name !== "AbortError") options.callback({ error: e.message });
     });

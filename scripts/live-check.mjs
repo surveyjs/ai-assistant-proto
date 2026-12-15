@@ -46,8 +46,10 @@ const sendToModel = (steps) => (_, o) => {
     // --raw: the model API's own request, translated here; the endpoint adds the key, the model and the limit
     const [toRequest, fromResponse] = rawAdapters[rawApi];
     fetch(new URL("/api/llm-raw/" + rawApi, url).toString(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toRequest(o.prompt)), signal: o.signal })
-      .then(res => res.json().catch(() => ({ error: { message: "HTTP " + res.status } })))
-      .then(raw => o.callback(fromResponse(raw)))
+      .then(res => res.json().catch(() => ({})).then(raw => {
+        const answer = fromResponse(raw);
+        o.callback(!res.ok && !("error" in answer) ? { error: "The model endpoint answered " + res.status } : answer);
+      }))
       .catch(e => o.callback({ error: e.message }));
     return;
   }
