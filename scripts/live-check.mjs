@@ -1,7 +1,9 @@
 // Live scenarios: the real client stacks (survey-creator-core and survey-core in Node: context, restrictions, agent
 // loop, tools, validation) against the running app. Server assembly (default): the steps go to /api/ai, where
 // survey-ai-server builds the prompts. --local: the plugins build them here and onPrompt posts each to the app's /api/llm.
-// Usage: node scripts/live-check.mjs [--url http://localhost:3010/api/ai] [--local] [--only name]
+// --raw <api>: the same, but onPrompt translates each prompt to that model API (survey-core/ai-adapters) and posts it to
+// /api/llm-raw/<api>.
+// Usage: node scripts/live-check.mjs [--url http://localhost:3010/api/ai] [--local | --raw anthropic|openai-chat|openai-responses] [--only name]
 import { JSDOM } from "jsdom";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
@@ -15,6 +17,7 @@ const { CreatorAIPlugin, AIChatModel, AIProtocolEngine, openAIChat } = await imp
 const { AIStepClient, SurveyAIPlugin } = await import("survey-core/ai");
 const { surveyCorePrompts } = await import("survey-core/ai-prompts");
 const { creatorPrompts } = await import("survey-creator-core/ai-prompts");
+const adapters = await import("survey-core/ai-adapters");
 const { sampleSurvey } = await import("./sample-survey.mjs");
 const { ConditionRunner, SurveyModel } = await import("survey-core");
 // what a condition gives for these answers: checks compare the meaning, not the spelling ({pets} contains 'Dog' = {pets} anyof ['Dog'])
@@ -24,7 +27,14 @@ const args = process.argv.slice(2);
 const url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "http://localhost:3010/api/ai";
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : "";
 
-const local = args.includes("--local");
+const rawApi = args.includes("--raw") ? args[args.indexOf("--raw") + 1] : "";
+const local = args.includes("--local") || !!rawApi;
+const rawAdapters = {
+  anthropic: [adapters.toAnthropicRequest, adapters.fromAnthropicResponse],
+  "openai-chat": [adapters.toOpenAIChatRequest, adapters.fromOpenAIChatResponse],
+  "openai-responses": [adapters.toOpenAIResponsesRequest, adapters.fromOpenAIResponsesResponse],
+};
+if (rawApi && !rawAdapters[rawApi]) throw new Error("--raw takes anthropic, openai-chat or openai-responses");
 const llmUrl = new URL("/api/llm", url).toString();
 
 // --local: the model call of the local assembly - the neutral prompt to /api/llm, its calls back (PROTOCOL.md §12);
@@ -32,6 +42,15 @@ const llmUrl = new URL("/api/llm", url).toString();
 // start again with each message of the author)
 const sendToModel = (steps) => (_, o) => {
   if (steps.indexOf(o.request) < 0) steps.push(o.request);
+  if (rawApi) {
+    // --raw: the model API's own request, translated here; the endpoint adds the key, the model and the limit
+    const [toRequest, fromResponse] = rawAdapters[rawApi];
+    fetch(new URL("/api/llm-raw/" + rawApi, url).toString(), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toRequest(o.prompt)), signal: o.signal })
+      .then(res => res.json().catch(() => ({ error: { message: "HTTP " + res.status } })))
+      .then(raw => o.callback(fromResponse(raw)))
+      .catch(e => o.callback({ error: e.message }));
+    return;
+  }
   fetch(llmUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o.prompt), signal: o.signal })
     .then(async res => { const answer = await res.json().catch(() => ({})); if (!res.ok) throw new Error(answer.error || "HTTP " + res.status); o.callback(answer); })
     .catch(e => o.callback({ error: e.message }));
@@ -204,7 +223,7 @@ const report = r => {
   if (!r.pass) failed++;
   console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.name.padEnd(14)} ${r.outcome.padEnd(20)} steps=${r.steps} ${String(r.ms).padStart(6)}ms  ${String(r.detail || "").replace(/\s+/g, " ").substring(0, 220)}`);
 };
-console.log(local ? "local assembly: the prompts are built here, the model is " + llmUrl : "server assembly: " + url);
+console.log(rawApi ? "local assembly, raw " + rawApi + ": the prompts are built and translated here, the model is " + new URL("/api/llm-raw/" + rawApi, url) : local ? "local assembly: the prompts are built here, the model is " + llmUrl : "server assembly: " + url);
 for (const s of scenarios.filter(x => !only || x.name.includes(only))) report(await runScenario(s));
 for (const s of surveyScenarios.filter(x => !only || x.name.includes(only))) report(await runSurveyScenario(s));
 for (const s of filterScenarios.filter(x => !only || x.name.includes(only))) report(await runFilterScenario(s));
