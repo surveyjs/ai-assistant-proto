@@ -15,6 +15,12 @@ const fields: Record<string, Array<string>> = {
   "openai-chat": ["messages", "tools", "tool_choice"],
   "openai-responses": ["instructions", "input", "tools", "tool_choice"],
 };
+// a function tool of each API; any other tool is one of the API's server tools (web search, code execution), paid apart
+const isFunctionTool: Record<string, (tool: any) => boolean> = {
+  anthropic: tool => !tool?.type || tool.type === "custom",
+  "openai-chat": tool => tool?.type === "function",
+  "openai-responses": tool => tool?.type === "function",
+};
 const { provider, name } = modelEndpointProvider();
 
 export async function POST(req: Request, { params }: { params: Promise<{ api: string }> }) {
@@ -25,6 +31,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ api: st
   try { body = await req.json(); } catch { return Response.json({ error: { message: "The body is not JSON." } }, { status: 400 }); }
   const picked: any = {};
   fields[api].forEach(f => { if (!!body && body[f] !== undefined) picked[f] = body[f]; });
+  const tools = Array.isArray(picked.tools) ? picked.tools : [];
+  if (picked.tools !== undefined && (!Array.isArray(picked.tools) || !tools.every(isFunctionTool[api]))) {
+    return Response.json({ error: { message: "The raw endpoint takes only function tools." } }, { status: 400 });
+  }
   console.log(`[llm-raw] ${api} (${name}): ${Object.keys(picked).join(", ")}`);
   try {
     if (name === "mock") return Response.json(await answerAsAPI(api, picked, provider, req.signal));
