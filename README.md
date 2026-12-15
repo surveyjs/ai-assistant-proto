@@ -91,8 +91,10 @@ conversation when the current one has turns: the AI server takes only the turns 
   (`toAnthropicRequest`, `toOpenAIChatRequest` or `toOpenAIResponsesRequest`; `?raw=anthropic|openai-chat|openai-responses`)
   and posts the API's own request to `/api/llm-raw/<api>`, whose answer comes back as is and goes through the matching
   `from*Response` to `callback` (`components/local-prompt.ts`). The endpoint (`app/api/llm-raw/[api]/route.ts`) has no
-  translation code: it takes only the fields an adapter gives, adds the key, the model and the token limit, and calls the
-  API. With the mock model it answers in the API's format (`lib/wire-mock.ts`, a test double). Development only.
+  translation code: it takes only the fields an adapter gives and only function tools (any other tool is one of the API's
+  paid server tools: 400), adds the key, the model and the token limit, and calls the API. With the mock model it
+  answers in the API's format (`lib/wire-mock.ts`, a test double). A status the adapter cannot read (the endpoint's
+  own 401 or 502) reaches `callback` as an error. Development only.
 
 `/api/llm` (`app/api/llm/route.ts`) is a proxy to the model: this demo serves it in development only (404 in
 production). A real application guards it - the user's authorization, a model fixed on the server, `max_tokens`, a
@@ -159,11 +161,12 @@ survey", "why is petDetails hidden?". "demo retry" works here too.
 node scripts/live-check.mjs          # 28 scenarios (10 expression, 14 survey, 4 filter): the real client stacks (Node + jsdom) against the running server
 node scripts/live-check.mjs --local  # the same 28 with the prompts built in this process and the model behind /api/llm
 node scripts/live-check.mjs --raw anthropic   # the same 28 translated by survey-core/ai-adapters to /api/llm-raw/<api> (also openai-chat, openai-responses)
+node scripts/raw-check.mjs           # the guards of /api/llm-raw/<api>: function tools pass, a server tool gets 400
 node scripts/knowledge-check.mjs     # 8 survey scenarios that need SurveyJS property knowledge (masks, Other item, slider, rating, totals, file types, skip)
 node scripts/ui-check.mjs            # drives the page in Chromium, saves screenshots/01..16-*.png
 node scripts/ui-check-strong.mjs     # the strong contexts (property kinds, element), screenshots/strong
 node scripts/ui-check-plugin.mjs     # the plugin: presets, events, sliderRange, modified context, plugin off/on, screenshots/plugin
-node scripts/ui-check-modes.mjs      # all three prompt modes (Server, Local, Raw): the survey assistant, a Filter Control in Preview, the switch, screenshots/modes
+node scripts/ui-check-modes.mjs      # all three prompt modes (Server, Local, Raw): the survey assistant, a Filter Control in Preview, the switch, a raw endpoint's 401, screenshots/modes
 ```
 
 The ui-check scripts take Playwright from `PLAYWRIGHT_PATH` (for example the sibling survey-creator checkout's `node_modules/playwright`).
