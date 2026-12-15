@@ -12,17 +12,21 @@ import "survey-creator-core/survey-creator-core.css";
 import "survey-creator-core/ai.css";
 import { sampleSurvey } from "./sample-survey";
 import { setupAIContexts } from "./ai-contexts";
-import { sendPromptToModel } from "./local-prompt";
+import { rawAPIs, sendPromptToModel, sendRawPromptToModel } from "./local-prompt";
 
 // The two prompt assemblies of one API. Server: the AI server (/api/ai, survey-ai-server) builds the prompts; the
 // plugin's steps and the Filter Controls of its Preview go there. Local: the browser builds them from the same bundles
 // and onPrompt sends them to the model (/api/llm).
 const serviceUrl = "/api/ai";
 const aiPrompts = [surveyCorePrompts, creatorPrompts];
+// the model call of the local assembly: the neutral prompt to /api/llm, or (raw) the model API's own request,
+// translated in the browser, to /api/llm-raw/<api>; the Prompt switch sets it, the plugin's onPrompt reads it
+const transport = { raw: "" };
 
 const STORAGE_KEY = "ai-assistant-proto-survey";
 const PRESET_KEY = "ai-assistant-proto-ai-preset";
 const LOCAL_KEY = "ai-assistant-proto-ai-local";
+const RAW_KEY = "ai-assistant-proto-ai-raw";
 
 // The presets of the "AI setup" bar: each is one ai.updateOptions(...) call. Every preset sets every option, so
 // switching between them never keeps a value of the previous one.
@@ -55,7 +59,7 @@ function createAIPlugin(creator: SurveyCreator, preset: string, local: boolean):
   const options = (aiPresets.find(p => p.id === preset) || aiPresets[0]).options;
   const ai = new CreatorAIPlugin(creator, { ...options, serviceUrl, prompts: local ? aiPrompts : undefined });
   // the local assembly's model call is the application's; the plugin raises onPrompt only when it has prompts
-  ai.onPrompt.add(sendPromptToModel);
+  ai.onPrompt.add((sender, o) => (transport.raw ? sendRawPromptToModel(transport.raw, o) : sendPromptToModel(sender, o)));
   // where a host adds auth headers or redacts the context
   ai.onRequestSending.add((_, o) => {
     o.headers["X-Demo-Client"] = "ai-assistant-proto";
@@ -89,8 +93,21 @@ function storeLocal(value: boolean): void {
   url.searchParams.set("local", value ? "1" : "0");
   window.history.replaceState(null, "", url.toString());
 }
+// the raw variant of the local assembly (?raw=anthropic|openai-chat|openai-responses; empty: the neutral /api/llm)
+function initialRaw(): string {
+  if (typeof window === "undefined") return "";
+  const fromUrl = new URLSearchParams(window.location.search).get("raw");
+  const value = fromUrl !== null ? fromUrl : window.localStorage.getItem(RAW_KEY) || "";
+  return rawAPIs.indexOf(value) > -1 ? value : "";
+}
+function storeRaw(value: string): void {
+  window.localStorage.setItem(RAW_KEY, value);
+  const url = new URL(window.location.href);
+  if (value) url.searchParams.set("raw", value); else url.searchParams.delete("raw");
+  window.history.replaceState(null, "", url.toString());
+}
 
-function AISetupBar(props: { preset: string, lastPreset: string, onPreset: (id: string) => void, onToggle: () => void, local: boolean, onLocal: (local: boolean) => void }) {
+function AISetupBar(props: { preset: string, lastPreset: string, onPreset: (id: string) => void, onToggle: () => void, local: boolean, raw: string, onMode: (local: boolean, raw: string) => void }) {
   const off = props.preset === "off";
   const button = (active: boolean): React.CSSProperties => ({
     padding: "3px 10px", border: "1px solid " + (active ? "#19b394" : "#ccc"), borderRadius: 4, cursor: "pointer",
@@ -105,8 +122,9 @@ function AISetupBar(props: { preset: string, lastPreset: string, onPreset: (id: 
       ))}
       <span style={{ flex: "1 1 auto" }}></span>
       <b style={{ marginRight: 4 }}>Prompt</b>
-      <button data-mode="server" style={button(!props.local)} onClick={() => props.onLocal(false)}>Server</button>
-      <button data-mode="local" style={button(props.local)} onClick={() => props.onLocal(true)}>Local</button>
+      <button data-mode="server" style={button(!props.local)} onClick={() => props.onMode(false, "")}>Server</button>
+      <button data-mode="local" style={button(props.local && !props.raw)} onClick={() => props.onMode(true, "")}>Local</button>
+      <button data-mode="raw" style={button(props.local && !!props.raw)} onClick={() => props.onMode(true, props.raw || "anthropic")}>{"Raw" + (props.local && props.raw ? ": " + props.raw : "")}</button>
       <span style={{ width: 12 }}></span>
       <button data-preset="toggle" style={button(false)} onClick={props.onToggle}>{off ? "Plugin off - turn on" : "Plugin on - turn off"}</button>
     </div>
@@ -119,6 +137,8 @@ export default function Creator() {
   const [lastPreset, setLastPreset] = useState<string>(() => { const p = initialPreset(); return p === "off" ? "all" : p; });
   const [ai, setAI] = useState<CreatorAIPlugin | undefined>(undefined);
   const [local, setLocal] = useState<boolean>(initialLocal);
+  const [raw, setRaw] = useState<string>(initialRaw);
+  useEffect(() => { transport.raw = local ? raw : ""; }, [local, raw]);
   // the plugin follows the preset: created once, updated in place, disposed when switched off
   useEffect(() => {
     if (preset === "off") {
@@ -153,7 +173,7 @@ export default function Creator() {
     (window as any).resetSurvey = () => { window.localStorage.removeItem(STORAGE_KEY); creator.JSON = sampleSurvey; };
   }, [creator, ai]);
   const choose = (id: string) => { setPreset(id); setLastPreset(id); storePreset(id); };
-  const chooseLocal = (value: boolean) => { setLocal(value); storeLocal(value); };
+  const chooseMode = (value: boolean, rawApi: string) => { setLocal(value); storeLocal(value); setRaw(rawApi); storeRaw(rawApi); };
   const toggle = () => {
     const next = preset === "off" ? lastPreset : "off";
     setPreset(next);
@@ -161,7 +181,7 @@ export default function Creator() {
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <AISetupBar preset={preset} lastPreset={lastPreset} onPreset={choose} onToggle={toggle} local={local} onLocal={chooseLocal} />
+      <AISetupBar preset={preset} lastPreset={lastPreset} onPreset={choose} onToggle={toggle} local={local} raw={raw} onMode={chooseMode} />
       <div style={{ flex: "1 1 auto", minHeight: 0 }}>
         <SurveyCreatorComponent creator={creator} />
       </div>

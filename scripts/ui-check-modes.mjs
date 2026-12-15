@@ -1,5 +1,6 @@
 // Both prompt assemblies through the real page: the survey assistant and a Filter Control in Preview, once with the AI
-// server building the prompts (/api/ai/step) and once with the browser building them (?local=1: onPrompt -> /api/llm);
+// server building the prompts (/api/ai/step), once with the browser building them (?local=1: onPrompt -> /api/llm), and
+// once with the browser translating them too (?local=1&raw=anthropic: survey-core/ai-adapters -> /api/llm-raw/anthropic);
 // then the Prompt switch live and the plugin off and on in the local assembly.
 // Usage: node scripts/ui-check-modes.mjs [--url http://localhost:3010] [--out screenshots/modes]
 // The dev server must run with the mock provider (SURVEYJS_AI_PROVIDER=mock). Playwright comes from PLAYWRIGHT_PATH.
@@ -21,12 +22,12 @@ const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  " + detail : ""}`); };
 
 const browser = await chromium.launch();
-async function open(local) {
+async function open(mode) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const state = { page, errors: [], calls: [] };
   page.on("pageerror", e => state.errors.push(e.message));
-  page.on("request", r => { const p = new URL(r.url()).pathname; if (p === "/api/ai/step" || p === "/api/llm") state.calls.push(p); });
-  await page.goto(url + "/?ai=all&local=" + (local ? "1" : "0"));
+  page.on("request", r => { const p = new URL(r.url()).pathname; if (p === "/api/ai/step" || p.startsWith("/api/llm")) state.calls.push(p); });
+  await page.goto(url + "/?ai=all&local=" + (mode === "server" ? "0" : "1") + "&raw=" + (mode === "raw" ? "anthropic" : ""));
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.waitForFunction(() => !!window.creator && !!window.aiPlugin && !!document.querySelector("[data-sv-drop-target-survey-element]"), null, { timeout: 120000 });
@@ -48,10 +49,10 @@ async function askPreviewFilter(page) {
 }
 const onlyTo = (calls, p) => calls.length > 0 && calls.every(c => c === p);
 
-for (const mode of ["server", "local"]) {
-  const local = mode === "local";
-  const { page, errors, calls } = await open(local);
-  const expected = local ? "/api/llm" : "/api/ai/step";
+for (const mode of ["server", "local", "raw"]) {
+  const local = mode !== "server";
+  const { page, errors, calls } = await open(mode);
+  const expected = mode === "raw" ? "/api/llm-raw/anthropic" : local ? "/api/llm" : "/api/ai/step";
   check(`${mode}: the plugin's assembly`, await page.evaluate(() => window.aiPlugin.isLocal) === local);
   check(`${mode}: the survey assistant added email`, await askAssistant(page, "add an e-mail question after age", "email"));
   await page.screenshot({ path: path.join(out, `${mode}-1-survey-assistant.png`) });
@@ -61,7 +62,7 @@ for (const mode of ["server", "local"]) {
   check(`${mode}: the Preview's Filter Control`, res.status === "answer" && !!c && c.field === "age" && c.operator === "greater" && c.value === 18,
     JSON.stringify(res.conditions || res.error || res.status));
   check(`${mode}: every request went to ${expected}`, onlyTo(calls, expected), calls.join(" "));
-  if (local) {
+  if (mode === "local") {
     // the plugin off and on: the new plugin keeps the local assembly
     await page.click("[data-preset=toggle]");
     await page.waitForFunction(() => !window.aiPlugin, null, { timeout: 10000 });
@@ -74,7 +75,7 @@ for (const mode of ["server", "local"]) {
 }
 // the Prompt switch without a reload: server -> local, the next request goes to /api/llm
 {
-  const { page, errors, calls } = await open(false);
+  const { page, errors, calls } = await open("server");
   await page.click("[data-mode=local]");
   await page.waitForFunction(() => window.aiPlugin.isLocal, null, { timeout: 10000 });
   calls.length = 0;
@@ -87,7 +88,7 @@ for (const mode of ["server", "local"]) {
 // Local -> Server in a conversation that has a turn: the turns built in the browser are not signed, so the next
 // request must still succeed and go to the AI server
 {
-  const { page, errors, calls } = await open(true);
+  const { page, errors, calls } = await open("local");
   check("switch back: the survey assistant in the local assembly", await askAssistant(page, "add an e-mail question after age", "email"));
   await page.click("[data-mode=server]");
   await page.waitForFunction(() => !window.aiPlugin.isLocal, null, { timeout: 10000 });

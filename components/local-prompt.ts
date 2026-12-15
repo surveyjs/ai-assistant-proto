@@ -1,4 +1,7 @@
-import type { AIPromptEvent } from "survey-core/ai";
+import type { AIPrompt, AIPromptEvent } from "survey-core/ai";
+import {
+  fromAnthropicResponse, fromOpenAIChatResponse, fromOpenAIResponsesResponse, toAnthropicRequest, toOpenAIChatRequest, toOpenAIResponsesRequest,
+} from "survey-core/ai-adapters";
 
 // The local assembly's model call (onPrompt): the browser built the prompt; the neutral prompt { system, messages,
 // tools } goes to this app's /api/llm, and the model's calls come back to the plugin (survey-ai-server's PROTOCOL.md §12)
@@ -11,6 +14,26 @@ export function sendPromptToModel(_: any, options: AIPromptEvent): void {
     })
     .catch((e: Error) => {
       // a stopped request is the plugin's own: it has already settled the call
+      if (e.name !== "AbortError") options.callback({ error: e.message });
+    });
+}
+
+// The raw variant (Prompt: Raw, ?raw=<api>): the browser translates the prompt to the model API itself
+// (survey-core/ai-adapters), and /api/llm-raw/<api> adds the key, the model and the limit - an endpoint with no
+// translation code, in any language (survey-ai-server's PROTOCOL.md §12, "Ready-made adapters")
+const rawAdapters: Record<string, { toRequest: (prompt: AIPrompt) => any, fromResponse: (raw: any) => any }> = {
+  anthropic: { toRequest: toAnthropicRequest, fromResponse: fromAnthropicResponse },
+  "openai-chat": { toRequest: toOpenAIChatRequest, fromResponse: fromOpenAIChatResponse },
+  "openai-responses": { toRequest: toOpenAIResponsesRequest, fromResponse: fromOpenAIResponsesResponse },
+};
+export const rawAPIs = Object.keys(rawAdapters);
+export function sendRawPromptToModel(api: string, options: AIPromptEvent): void {
+  const adapter = rawAdapters[api];
+  fetch("/api/llm-raw/" + api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(adapter.toRequest(options.prompt)), signal: options.signal })
+    // the API's answer as is - an error body too: the adapter reads either
+    .then(res => res.json().catch(() => ({ error: { message: "The model endpoint answered " + res.status } })))
+    .then(raw => options.callback(adapter.fromResponse(raw)))
+    .catch((e: Error) => {
       if (e.name !== "AbortError") options.callback({ error: e.message });
     });
 }

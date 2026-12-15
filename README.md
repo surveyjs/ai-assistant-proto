@@ -78,7 +78,7 @@ kind it does not know.
 ## Two prompt assemblies (the **Prompt** switch)
 
 The same plugin, contexts and checks; only the place where the prompt is built differs. The **Prompt** switch of the
-"AI setup" bar changes it live (`?local=1`); the Preview takes it when it opens next. Switching to Server starts a new
+"AI setup" bar changes it live (`?local=1`, `?local=1&raw=<api>`); the Preview takes it when it opens next. Switching to Server starts a new
 conversation when the current one has turns: the AI server takes only the turns it signed.
 
 - **Server** (`CreatorAIPlugin({ serviceUrl: "/api/ai" })`): the browser sends its contexts; the route builds the
@@ -87,6 +87,12 @@ conversation when the current one has turns: the AI server takes only the turns 
   the prompt from the same bundles; `components/local-prompt.ts` posts the neutral prompt `{ system, messages, tools }`
   to `/api/llm` and passes the model's calls back through `callback`. The turns are not signed: the history never
   leaves the browser.
+- **Raw** (Local plus `survey-core/ai-adapters`): the browser also translates the prompt to the model API
+  (`toAnthropicRequest`, `toOpenAIChatRequest` or `toOpenAIResponsesRequest`; `?raw=anthropic|openai-chat|openai-responses`)
+  and posts the API's own request to `/api/llm-raw/<api>`, whose answer comes back as is and goes through the matching
+  `from*Response` to `callback` (`components/local-prompt.ts`). The endpoint (`app/api/llm-raw/[api]/route.ts`) has no
+  translation code: it takes only the fields an adapter gives, adds the key, the model and the token limit, and calls the
+  API. With the mock model it answers in the API's format (`lib/wire-mock.ts`, a test double). Development only.
 
 `/api/llm` (`app/api/llm/route.ts`) is a proxy to the model: this demo serves it in development only (404 in
 production). A real application guards it - the user's authorization, a model fixed on the server, `max_tokens`, a
@@ -101,7 +107,7 @@ language (survey-ai-server's README, "HTTP provider").
 
 ```sh
 # after changing a SurveyJS branch: rebuild what the app links to (siblings of this folder)
-cd ../survey-library/packages/survey-core && npm run build && npm run build:ai && npm run build:ai-prompts
+cd ../survey-library/packages/survey-core && npm run build && npm run build:ai && npm run build:ai-prompts && npm run build:ai-adapters
 cd ../survey-react-ui && npm run build
 cd ../../../survey-creator/packages/survey-creator-core && npm run build   # main, the AI plugin and its prompts
 cd ../survey-creator-react && npm run build
@@ -152,11 +158,12 @@ survey", "why is petDetails hidden?". "demo retry" works here too.
 ```sh
 node scripts/live-check.mjs          # 28 scenarios (10 expression, 14 survey, 4 filter): the real client stacks (Node + jsdom) against the running server
 node scripts/live-check.mjs --local  # the same 28 with the prompts built in this process and the model behind /api/llm
+node scripts/live-check.mjs --raw anthropic   # the same 28 translated by survey-core/ai-adapters to /api/llm-raw/<api> (also openai-chat, openai-responses)
 node scripts/knowledge-check.mjs     # 8 survey scenarios that need SurveyJS property knowledge (masks, Other item, slider, rating, totals, file types, skip)
 node scripts/ui-check.mjs            # drives the page in Chromium, saves screenshots/01..16-*.png
 node scripts/ui-check-strong.mjs     # the strong contexts (property kinds, element), screenshots/strong
 node scripts/ui-check-plugin.mjs     # the plugin: presets, events, sliderRange, modified context, plugin off/on, screenshots/plugin
-node scripts/ui-check-modes.mjs      # both prompt assemblies: the survey assistant, a Filter Control in Preview, the switch, screenshots/modes
+node scripts/ui-check-modes.mjs      # all three prompt modes (Server, Local, Raw): the survey assistant, a Filter Control in Preview, the switch, screenshots/modes
 ```
 
 The ui-check scripts take Playwright from `PLAYWRIGHT_PATH` (for example the sibling survey-creator checkout's `node_modules/playwright`).
