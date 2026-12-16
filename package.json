@@ -12,11 +12,9 @@
     "ai:logs": "docker compose logs -f survey-ai"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.14.0",
     "next": "15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "survey-ai-server": "file:../survey-ai-server",
     "survey-core": "file:../survey-library/packages/survey-core/build",
     "survey-creator-core": "file:../survey-creator/packages/survey-creator-core/build",
     "survey-creator-react": "file:../survey-creator/packages/survey-creator-react/build",
@@ -27,6 +25,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "jsdom": "^25.0.1",
+    "survey-ai-server": "file:../survey-ai-server",
     "typescript": "^5"
   }
 }

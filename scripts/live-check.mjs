@@ -1,6 +1,7 @@
 // Live scenarios: the real client stacks (survey-creator-core and survey-core in Node: context, restrictions, agent
-// loop, tools, validation) against the running app. Server assembly (default): the steps go to /api/ai, where
-// survey-ai-server builds the prompts. --local: the plugins build them here and onPrompt posts each to the app's /api/llm.
+// loop, tools, validation). Server assembly (default): against the running app - the steps go to /api/ai, and the
+// survey-ai-server container behind it builds the prompts. --local: no server - the plugins build the prompts here and
+// onPrompt has survey-ai-server's mock model (a devDependency) answer each in this process.
 // Usage: node scripts/live-check.mjs [--url http://localhost:3010/api/ai] [--local] [--only name]
 import { JSDOM } from "jsdom";
 
@@ -25,16 +26,15 @@ const url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "http://l
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : "";
 
 const local = args.includes("--local");
-const llmUrl = new URL("/api/llm", url).toString();
+const mockModel = local ? (await import("survey-ai-server/providers/mock")).createMockProvider() : undefined;
 
-// --local: the model call of the local assembly - the neutral prompt to /api/llm, its calls back (PROTOCOL.md §12);
-// steps lists the protocol steps the prompts were for: one request per step (its model calls share it; step numbers
-// start again with each message of the author)
+// --local: the model call of the local assembly - the neutral prompt to the mock model, its calls back (PROTOCOL.md
+// §12); steps lists the protocol steps the prompts were for: one request per step (its model calls share it; step
+// numbers start again with each message of the author)
 const sendToModel = (steps) => (_, o) => {
   if (steps.indexOf(o.request) < 0) steps.push(o.request);
-  fetch(llmUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o.prompt), signal: o.signal })
-    .then(async res => { const answer = await res.json().catch(() => ({})); if (!res.ok) throw new Error(answer.error || "HTTP " + res.status); o.callback(answer); })
-    .catch(e => o.callback({ error: e.message }));
+  mockModel({ system: o.prompt.system, messages: o.prompt.messages, tools: o.prompt.tools, signal: o.signal })
+    .then(answer => o.callback(answer), e => o.callback({ error: e.message }));
 };
 // the AI is a plugin: the creator has no AI option. --local: prompts and onPrompt instead of the AI server
 function createAICreator(steps) {
@@ -204,7 +204,7 @@ const report = r => {
   if (!r.pass) failed++;
   console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.name.padEnd(14)} ${r.outcome.padEnd(20)} steps=${r.steps} ${String(r.ms).padStart(6)}ms  ${String(r.detail || "").replace(/\s+/g, " ").substring(0, 220)}`);
 };
-console.log(local ? "local assembly: the prompts are built here, the model is " + llmUrl : "server assembly: " + url);
+console.log(local ? "local assembly: the prompts are built here, the model is survey-ai-server's mock" : "server assembly: " + url);
 for (const s of scenarios.filter(x => !only || x.name.includes(only))) report(await runScenario(s));
 for (const s of surveyScenarios.filter(x => !only || x.name.includes(only))) report(await runSurveyScenario(s));
 for (const s of filterScenarios.filter(x => !only || x.name.includes(only))) report(await runFilterScenario(s));
