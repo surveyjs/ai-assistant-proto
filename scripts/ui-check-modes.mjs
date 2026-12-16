@@ -7,14 +7,14 @@
 // window and absence, the Prompt switch live and the plugin off and on in the local assembly.
 // Usage: node scripts/ui-check-modes.mjs [--url http://localhost:3010] [--out screenshots/modes]
 // The container must run the mock provider (SURVEYJS_AI_PROVIDER=mock in .env.local). Playwright comes from
-// PLAYWRIGHT_PATH (default: the sibling survey-creator checkout's).
+// PLAYWRIGHT_PATH.
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { createMockProvider } from "survey-ai-server/providers/mock";
 
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_PATH || "../../survey-creator/node_modules/playwright");
+const { chromium } = require(process.env.PLAYWRIGHT_PATH || "C:/survey.js/LibAI2/survey-creator/node_modules/playwright");
 const args = process.argv.slice(2);
 const url = args.includes("--url") ? args[args.indexOf("--url") + 1] : "http://localhost:3010";
 const out = args.includes("--out") ? args[args.indexOf("--out") + 1] : "screenshots/modes";

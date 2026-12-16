@@ -2,8 +2,9 @@
 
 Next.js app that runs Survey Creator (local builds of the `feature/ai-server-protocol` branches of survey-library and
 survey-creator, checked out next to this folder) with the **SurveyJS AI protocol 1.0** (`survey-ai-server`'s
-`PROTOCOL.md`): two AI entry points, whose prompts the AI server of this app (`/api/ai/step`) or the browser builds (see
-"Two prompt assemblies"):
+`PROTOCOL.md`): two AI entry points, whose prompts the AI server (survey-ai-server's container behind `/api/ai/step`)
+or the browser builds (see "Prompt assemblies"). The app itself calls no model: everything AI is the libraries'
+(`survey-core/ai`, `survey-creator-core/ai` and their prompt bundles) and survey-ai-server's.
 
 - **The survey assistant** - the AI button in the Creator toolbar opens a docked panel that builds and changes the
   whole survey: add, change, move and remove pages, panels and questions, logic (conditions, expressions, triggers,
@@ -14,13 +15,15 @@ survey-creator, checked out next to this folder) with the **SurveyJS AI protocol
   new conversation about that one property (the chip's x goes back to the whole survey). It writes or explains the
   expression and proposes it; nothing changes before **Accept** (`contextType: "expression"`, `mode: "propose"`).
 
-The server is one route (`app/api/ai/step/route.ts`) around `createAIHandler` of the `survey-ai-server` package with
-`prompts: [surveyCorePrompts, creatorPrompts]`, the prompt bundles of `survey-core/ai/prompts` and
-`survey-creator-core/ai/prompts`: it builds the prompts, checks the protocol version and the signatures, calls the
-model, validates the model's tool calls and streams SSE. All survey logic (context, tools, validation, retries,
-Accept/undo) runs in the browser: survey-creator-core for Survey Creator, survey-core for the Filter Control's AI
-filter. `new CreatorAIPlugin(creator, { serviceUrl: "/api/ai" })` (components/Creator.tsx) points the plugin at the
-route; the Filter Controls of its Preview get the same AI server.
+The AI server is survey-ai-server's container (its branch `feature/container`, checked out next to this folder;
+`compose.yaml` here builds it): with the prompt bundles of `survey-core/ai/prompts` and `survey-creator-core/ai/prompts`
+it builds the prompts, checks the protocol version and the signatures, calls the model, validates the model's tool
+calls and streams SSE. The app's route `app/api/ai/step/route.ts` is the backend in front of it (survey-ai-server's
+README, "Run in a container"): it forwards each step with the service token and the user's id - "demo" here; a real
+application authorizes the user and limits the rate there - and streams the answer back. All survey logic (context,
+tools, validation, retries, Accept/undo) runs in the browser: survey-creator-core for Survey Creator, survey-core for
+the Filter Control's AI filter. `new CreatorAIPlugin(creator, { serviceUrl: "/api/ai" })` (components/Creator.tsx)
+points the plugin at the route; the Filter Controls of its Preview get the same AI server.
 
 ## The AI assistant is a plugin (`survey-creator-core/ai`)
 
@@ -75,71 +78,90 @@ ai.contexts.modify("element", {
 The mock model answers `sliderRange` ("0 to 100 by 5" → `{ min: 0, max: 100, step: 5 }`) and asks back for any other
 kind it does not know.
 
-## Two prompt assemblies (the **Prompt** switch)
+## Prompt assemblies (the **Prompt** switch)
 
 The same plugin, contexts and checks; only the place where the prompt is built differs. The **Prompt** switch of the
-"AI setup" bar changes it live (`?local=1`, `?local=1&raw=1`); the Preview takes it when it opens next. Switching to Server starts a new
-conversation when the current one has turns: the AI server takes only the turns it signed.
+"AI setup" bar changes it live (`?local=1` is Chrome, `?local=1&raw=1` Raw); the Preview takes it when it opens next.
+Switching to Server starts a new conversation when the current one has turns: the AI server takes only the turns it
+signed.
 
-- **Server** (`CreatorAIPlugin({ serviceUrl: "/api/ai" })`): the browser sends its contexts; the route builds the
-  prompt and calls the model.
-- **Local** (`CreatorAIPlugin({ prompts: [surveyCorePrompts, creatorPrompts] })` and `onPrompt`): the browser builds
-  the prompt from the same bundles; `components/local-prompt.ts` posts the neutral prompt `{ system, messages, tools }`
-  to `/api/llm` and passes the model's calls back through `callback`. The turns are not signed: the history never
-  leaves the browser.
-- **Raw** (Local with a person and any chatbot as the model; `?local=1&raw=1`): no model endpoint and no key. The
-  browser shows each prompt as text in a dialog (`components/RawPromptDialog.tsx`): the instructions, the tools with
-  their JSON Schemas, the conversation and the answer format (`toTextPrompt` in `components/raw-prompt.ts`). Copy it
-  into a new chat of any chatbot (the text is the whole prompt), paste the chatbot's answer back and Send:
+- **Server** (`CreatorAIPlugin({ serviceUrl: "/api/ai" })`): the browser sends its contexts; the AI server in the
+  container builds the prompt and calls the model.
+- **Chrome** (`CreatorAIPlugin({ prompts: [surveyCorePrompts, creatorPrompts] })` and `onPrompt`): the browser builds
+  the prompt from the same bundles, and Chrome's built-in model answers it on the device (below). No model endpoint,
+  no key: the app has no model code. The turns are not signed: the history never leaves the browser.
+- **Raw** (the browser's prompt with a person and any chatbot as the model; `?local=1&raw=1`): no model endpoint and no
+  key. The browser shows each prompt as text in a dialog (`components/RawPromptDialog.tsx`): the instructions, the
+  tools with their JSON Schemas, the conversation and the answer format (`toTextPrompt` in `components/raw-prompt.ts`).
+  Copy it into a new chat of any chatbot (the text is the whole prompt), paste the chatbot's answer back and Send:
   `fromTextAnswer` finds its JSON calls (a ```` ```json ```` block in prose, a bare array or one call; `args`,
   `arguments` or `input`) and passes them to `callback`, and the step core checks them as it checks a model's. A wrong
   call gets the core's retry, which is one more prompt to copy; one message of the author can take several prompts
   (instructions to load, a retry, the next step after the calls ran). Cancel is an error the user sees.
 
-`/api/llm` (`app/api/llm/route.ts`) is a proxy to the model: this demo serves it in development only (404 in
-production). A real application guards it - the user's authorization, a model fixed on the server, `max_tokens`, a
-body-size limit, a rate limit (survey-ai-server's PROTOCOL.md §11, §12).
+### Chrome's built-in model
 
-The same endpoint can be the AI server's model: `SURVEYJS_AI_PROVIDER=http` with
-`SURVEYJS_AI_MODEL_URL=http://localhost:3010/api/llm` (and `SURVEYJS_AI_MODEL_PROVIDER` for the endpoint's own model)
-runs the server assembly with the model call behind an HTTP endpoint - the shape of a model call in another service or
-language (survey-ai-server's README, "HTTP provider").
+`components/chrome-prompt.ts` sends the browser's prompt to the Prompt API's `LanguageModel` (Gemini Nano;
+developer.chrome.com/docs/ai/prompt-api): desktop Chrome 148 or later on Windows 10/11, macOS 13+, Linux or a Chromebook
+Plus, with 22 GB free on the profile's disk and a GPU with more than 4 GB of VRAM or 16 GB of RAM and 4 cores.
+
+- The instructions and the tools (their JSON Schemas as text) are the session's system prompt, one session per system
+  prompt, cloned for each step of a request; the conversation is the prompt. The Prompt API's own tool use is not
+  stable, so the answer is JSON held to a schema of the tools' calls (`responseConstraint`, each call to its tool's
+  arguments; a looser one, the tools' names only, where Chrome cannot take it), not repeated as input.
+- The bar's **Chrome** is off, with the reason in its tooltip, without the API or with a model the device cannot run;
+  when the model is still to download, the click downloads it and the button shows the progress.
+- A prompt larger than the session's context window is not sent: the call fails, the chat shows its own error, and the
+  bar shows the reason with both numbers. The console logs `[chrome] <context>: <tokens> / <window> tokens` for every
+  call. Server takes any size.
+- The sizes, counted by the checks' stand-in at about 4 characters a token: the survey assistant about 12,500 tokens
+  (its instructions and its tools' schemas), a Filter Control about 5,200. Whether they fit the model of a given
+  Chrome, and how well a small model on the device calls the tools, is to measure in that Chrome (the console line).
 
 ## Run
 
 ```sh
-# after changing a SurveyJS branch: rebuild what the app links to (siblings of this folder)
-cd ../survey-library/packages/survey-core && npm run build && npm run build:ai && npm run build:ai:prompts
+# the SurveyJS branches next to this folder: survey-library and survey-creator on feature/ai-server-protocol,
+# survey-ai-server on feature/container. After changing one, rebuild what the app and the AI server link to:
+cd ../survey-library/packages/survey-core && npm run build && npm run build:ai && npm run build:ai:prompts && npm run build:ai:adapters
 cd ../survey-react-ui && npm run build
 cd ../../../survey-creator/packages/survey-creator-core && npm run build   # main, the AI plugin and its prompts
 cd ../survey-creator-react && npm run build
-cd ../../../survey-ai-server && npm run build
+cd ../../../survey-ai-server && npm install && npm run build                 # the mock model of the checks
 
 cd ../ai-assistant-proto
 npm install --no-package-lock
-SURVEYJS_AI_PROVIDER=mock SURVEYJS_AI_SIGNING_KEY=dev npm run dev   # http://localhost:3010 (delete .next and restart after rebuilding)
+cp .env.example .env.local     # the two secrets (openssl rand -base64 48); SURVEYJS_AI_PROVIDER=mock runs without a model
+npm run ai:up                  # packs the library builds into survey-ai-server/vendor, builds and starts the container
+npm run dev                    # http://localhost:3010 (delete .next and restart after rebuilding)
 ```
+
+`npm run ai:up` again after rebuilding a library (the container's prompts must be the browser's) or editing
+`.env.local`; `npm run ai:logs` follows the container's JSON log lines (one `usage` line per step, never the user's
+text), `npm run ai:down` stops it.
 
 Click the AI button in the toolbar (survey assistant), or select a question, open **Conditions** and click the AI button
 next to an expression editor. The sample survey (`components/sample-survey.json`) has logic of every kind to work
 with. Browser console: `resetSurvey()` restores it.
 
-## Model provider (`.env.local`)
+## The AI server's model (`.env.local`)
 
-| `SURVEYJS_AI_PROVIDER` | Needs | Notes |
-|---|---|---|
-| `anthropic` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` by default (`SURVEYJS_AI_MODEL` to change), server-side refusal fallback on |
-| `openai` | `OPENAI_API_KEY` | `gpt-4.1-mini` by default; for a reasoning model such as `gpt-5.4-mini`, `SURVEYJS_AI_REASONING_EFFORT` (`low`, `medium`, `high`) switches to the Responses API, where the model thinks before it calls a tool |
-| `http` | `SURVEYJS_AI_MODEL_URL` (`SURVEYJS_AI_MODEL_KEY`) | the neutral prompt to an endpoint of your own (survey-ai-server's PROTOCOL.md §12); in development this app's `/api/llm`, whose model is `SURVEYJS_AI_MODEL_PROVIDER` |
-| `mock` | nothing | deterministic demo model (below) |
+One file for both sides: `next dev` reads it, and `compose.yaml` gives it to the container.
 
-Without `SURVEYJS_AI_PROVIDER` the route picks anthropic, then openai, then mock, by which key is set.
-`SURVEYJS_AI_SIGNING_KEY` is required (any long random string).
+| Variable | |
+|---|---|
+| `SURVEYJS_AI_SERVICE_TOKEN` | the app and the container, at least 32 characters: the route sends `Authorization: Bearer <token>` |
+| `SURVEYJS_AI_URL` | the app: the container's step, `http://127.0.0.1:8080/step` by default |
+| `SURVEYJS_AI_SIGNING_KEY` | the container, at least 32 characters: signs the assistant turns |
+| `SURVEYJS_AI_PROVIDER` | the container, required: `anthropic` (`ANTHROPIC_API_KEY`; `claude-opus-5-5` by default), `openai` (`OPENAI_API_KEY` and `SURVEYJS_AI_MODEL`, e.g. `gpt-4.1-mini`) or `mock` (below) |
+| `SURVEYJS_AI_MODEL` | the container: the model of the provider |
+| `SURVEYJS_AI_OPENAI_REASONING_EFFORT` | the container, openai reasoning models such as `gpt-5.4-mini` (`low`, `medium`, `high`): the Responses API, where the model thinks before it calls a tool |
 
-Without a key the route uses the mock model (below). Put keys in `.env.local` and restart `npm run dev` after editing it.
+The container starts only with a complete configuration and lists every problem otherwise (`npm run ai:logs`).
+Without the token the route answers 500, without a running container 502: the chat shows its error.
 
 ### The mock model
-The mock model of `survey-ai-server` (`survey-ai-server/providers/mock`) answers only through the protocol's tools, so everything except the language understanding is
+The mock model of `survey-ai-server` (`survey-ai-server/providers/mock`; the container's `SURVEYJS_AI_PROVIDER=mock`, and in Node for the checks) answers only through the protocol's tools, so everything except the language understanding is
 real: signing, `load_instructions` (it loads `explain` before explaining), validation and the automatic fix,
 `ask_user`, refusals. It understands phrases like: "18 or older", "lives in Germany or France", "income above 50000"
 (asks which income question), "is a student", "unless None is selected in pets", "sum of the amount column of the
@@ -158,16 +180,17 @@ survey", "why is petDetails hidden?". "demo retry" works here too.
 ## Checks
 
 ```sh
-node scripts/live-check.mjs          # 28 scenarios (10 expression, 14 survey, 4 filter): the real client stacks (Node + jsdom) against the running server
-node scripts/live-check.mjs --local  # the same 28 with the prompts built in this process and the model behind /api/llm
+node scripts/live-check.mjs          # 28 scenarios (10 expression, 14 survey, 4 filter): the real client stacks (Node + jsdom) against the running app and container
+node scripts/live-check.mjs --local  # the same 28 with the prompts built in this process and the mock model in Node (no server)
 node scripts/raw-prompt-check.mjs    # the Raw text: the prompt as text, the calls read back from a chatbot's answer, the waiting prompts (no server)
-node scripts/knowledge-check.mjs     # 8 survey scenarios that need SurveyJS property knowledge (masks, Other item, slider, rating, totals, file types, skip)
+node scripts/chrome-prompt-check.mjs # the Chrome prompt: system prompt and schema, the window, the answer, no model, a stop - with a stand-in LanguageModel (no server)
+node scripts/knowledge-check.mjs     # 8 survey scenarios that need SurveyJS property knowledge (masks, Other item, slider, rating, totals, file types, skip): a real model in the container
 node scripts/ui-check.mjs            # drives the page in Chromium, saves screenshots/01..16-*.png
 node scripts/ui-check-strong.mjs     # the strong contexts (property kinds, element), screenshots/strong
 node scripts/ui-check-plugin.mjs     # the plugin: presets, events, sliderRange, modified context, plugin off/on, screenshots/plugin
-node scripts/ui-check-modes.mjs      # all three prompt modes (Server, Local, Raw - the script plays the chatbot with the mock): the survey assistant, a Filter Control in Preview, the Raw dialog's no-calls answer and Cancel, the switch, screenshots/modes
+node scripts/ui-check-modes.mjs      # all three prompt modes (Server; Chrome with a stand-in LanguageModel answered by the mock; Raw - the script plays the chatbot with the mock): the survey assistant, a Filter Control in Preview, the Raw dialog's no-calls answer and Cancel, Chrome's download, window and absence, the switch, screenshots/modes
 ```
 
-The ui-check scripts take Playwright from `PLAYWRIGHT_PATH` (for example the sibling survey-creator checkout's `node_modules/playwright`).
+The checks against the running app need the container with the mock (`SURVEYJS_AI_PROVIDER=mock`), except knowledge-check. The ui-check scripts take Playwright from `PLAYWRIGHT_PATH` (for example the sibling survey-creator checkout's `node_modules/playwright`); all of them take `--url` for an app on another port.
 
-The server's own tests live in survey-ai-server (npm test there).
+The AI server's own tests live in survey-ai-server (npm test there).
