@@ -87,21 +87,47 @@ export function toChromePrompt(prompt: AIPrompt): { system: string, text: string
 }
 
 // One session per system prompt, kept: each call clones it, so the model reads the instructions and the tools once
-// for all the steps of a request
-let base: { api: ChromeLanguageModel, system: string, session: Promise<ChromeSession> } | undefined;
-function baseSession(api: ChromeLanguageModel, system: string): Promise<ChromeSession> {
-  if (!!base && base.api === api && base.system === system) return base.session;
-  const old = base;
-  const session = api.create({ ...languages, initialPrompts: [{ role: "system", content: system }] });
-  base = { api, system, session };
-  session.catch(() => { if (base?.session === session) base = undefined; });
-  old?.session.then(s => s.destroy(), () => undefined);
-  return session;
+// for all the steps of a request. Destroying a session aborts its clones, so a base another system prompt replaces
+// (a Filter Control in Preview while the survey assistant works) is destroyed only when its last clone is done.
+interface BaseSession { api: ChromeLanguageModel, system: string, session: Promise<ChromeSession>, users: number, retired: boolean }
+let base: BaseSession | undefined;
+const destroyBase = (entry: BaseSession): void => { entry.session.then(s => s.destroy(), () => undefined); };
+function retire(entry: BaseSession): void {
+  if (entry.retired) return;
+  entry.retired = true;
+  if (base === entry) base = undefined;
+  if (entry.users === 0) destroyBase(entry);
 }
-async function openSession(api: ChromeLanguageModel, system: string, signal: AbortSignal): Promise<ChromeSession> {
-  const shared = await baseSession(api, system);
-  if (typeof shared.clone === "function") return shared.clone({ signal });
-  return api.create({ ...languages, initialPrompts: [{ role: "system", content: system }], signal });
+function release(entry: BaseSession): void {
+  entry.users--;
+  if (entry.retired && entry.users === 0) destroyBase(entry);
+}
+function acquire(api: ChromeLanguageModel, system: string): BaseSession {
+  if (!base || base.api !== api || base.system !== system) {
+    if (!!base) retire(base);
+    base = { api, system, session: api.create({ ...languages, initialPrompts: [{ role: "system", content: system }] }), users: 0, retired: false };
+  }
+  base.users++;
+  return base;
+}
+// the call's session (a clone of the base, or one of its own when the base cannot give one) and how to free it
+async function openSession(api: ChromeLanguageModel, system: string, signal: AbortSignal): Promise<{ session: ChromeSession, close: () => void }> {
+  const entry = acquire(api, system);
+  try {
+    const shared = await entry.session;
+    if (typeof shared.clone === "function") {
+      const clone = await shared.clone({ signal });
+      return { session: clone, close: () => { clone.destroy(); release(entry); } };
+    }
+    release(entry);
+  } catch (e) {
+    release(entry);
+    if (signal.aborted) throw e;
+    // a base Chrome would not create or clone is not used again
+    retire(entry);
+  }
+  const own = await api.create({ ...languages, initialPrompts: [{ role: "system", content: system }], signal });
+  return { session: own, close: () => own.destroy() };
 }
 
 // The reason of the last call's error for the Prompt bar ("" after an answer): the chat panel shows its own text for
@@ -122,13 +148,14 @@ export async function sendPromptToChromeModel(options: AIPromptEvent): Promise<v
   if (signal.aborted) return;
   const api = languageModel();
   if (!api) return done({ error: absentText });
-  let session: ChromeSession | undefined;
+  let opened: { session: ChromeSession, close: () => void } | undefined;
   try {
     const status = await api.availability(languages);
     if (status === "unavailable") return done({ error: unavailableText });
     if (status !== "available") return done({ error: notReadyText });
     const prompt = toChromePrompt(options.prompt);
-    session = await openSession(api, prompt.system, signal);
+    opened = await openSession(api, prompt.system, signal);
+    const session = opened.session;
     const window = session.contextWindow ?? session.inputQuota;
     const used = session.contextUsage ?? session.inputUsage ?? 0;
     const measure = session.measureContextUsage || session.measureInputUsage;
@@ -154,10 +181,11 @@ export async function sendPromptToChromeModel(options: AIPromptEvent): Promise<v
     // an answer with no calls is not an error: the core asks once more (PROTOCOL.md §12)
     done("error" in calls ? { toolCalls: [] } : calls);
   } catch (e: any) {
-    if (e?.name === "AbortError" || signal.aborted) return;
+    // the caller's stop only: an AbortError of its own (a session Chrome ended) is a failure the user sees
+    if (signal.aborted) return;
     if (e?.name === "QuotaExceededError" && typeof e.requested === "number") return done({ error: tooLargeText(e.requested, e.contextWindow ?? e.quota) });
     done({ error: "Chrome's built-in model failed: " + (e?.message || String(e)) });
   } finally {
-    session?.destroy();
+    opened?.close();
   }
 }
