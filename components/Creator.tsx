@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { SurveyCreator, SurveyCreatorComponent } from "survey-creator-react";
 import { CreatorAIPlugin, aiDefaultTabs } from "survey-creator-core/ai";
 import type { ICreatorAIPluginOptions } from "survey-creator-core/ai";
-import { surveyCorePrompts } from "survey-core/ai-prompts";
-import { creatorPrompts } from "survey-creator-core/ai-prompts";
+import { surveyCorePrompts } from "survey-core/ai/prompts";
+import { creatorPrompts } from "survey-creator-core/ai/prompts";
 import "survey-core/survey-core.css";
 import "survey-creator-core/survey-creator-core.css";
 // the AI plugin's own styles (its own bundle, like collaboration)

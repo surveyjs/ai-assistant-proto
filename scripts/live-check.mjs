@@ -13,8 +13,8 @@ if (!globalThis.requestAnimationFrame) globalThis.requestAnimationFrame = (f) =>
 const { SurveyCreatorModel } = await import("survey-creator-core");
 const { CreatorAIPlugin, AIChatModel, AIProtocolEngine, openAIChat } = await import("survey-creator-core/ai");
 const { AIStepClient, SurveyAIPlugin } = await import("survey-core/ai");
-const { surveyCorePrompts } = await import("survey-core/ai-prompts");
-const { creatorPrompts } = await import("survey-creator-core/ai-prompts");
+const { surveyCorePrompts } = await import("survey-core/ai/prompts");
+const { creatorPrompts } = await import("survey-creator-core/ai/prompts");
 const { sampleSurvey } = await import("./sample-survey.mjs");
 const { ConditionRunner, SurveyModel } = await import("survey-core");
 // what a condition gives for these answers: checks compare the meaning, not the spelling ({pets} contains 'Dog' = {pets} anyof ['Dog'])

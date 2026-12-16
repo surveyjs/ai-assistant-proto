@@ -15,8 +15,8 @@ survey-creator, checked out next to this folder) with the **SurveyJS AI protocol
   expression and proposes it; nothing changes before **Accept** (`contextType: "expression"`, `mode: "propose"`).
 
 The server is one route (`app/api/ai/step/route.ts`) around `createAIHandler` of the `survey-ai-server` package with
-`prompts: [surveyCorePrompts, creatorPrompts]`, the prompt bundles of `survey-core/ai-prompts` and
-`survey-creator-core/ai-prompts`: it builds the prompts, checks the protocol version and the signatures, calls the
+`prompts: [surveyCorePrompts, creatorPrompts]`, the prompt bundles of `survey-core/ai/prompts` and
+`survey-creator-core/ai/prompts`: it builds the prompts, checks the protocol version and the signatures, calls the
 model, validates the model's tool calls and streams SSE. All survey logic (context, tools, validation, retries,
 Accept/undo) runs in the browser: survey-creator-core for Survey Creator, survey-core for the Filter Control's AI
 filter. `new CreatorAIPlugin(creator, { serviceUrl: "/api/ai" })` (components/Creator.tsx) points the plugin at the
@@ -109,7 +109,7 @@ language (survey-ai-server's README, "HTTP provider").
 
 ```sh
 # after changing a SurveyJS branch: rebuild what the app links to (siblings of this folder)
-cd ../survey-library/packages/survey-core && npm run build && npm run build:ai && npm run build:ai-prompts
+cd ../survey-library/packages/survey-core && npm run build && npm run build:ai && npm run build:ai:prompts
 cd ../survey-react-ui && npm run build
 cd ../../../survey-creator/packages/survey-creator-core && npm run build   # main, the AI plugin and its prompts
 cd ../survey-creator-react && npm run build
