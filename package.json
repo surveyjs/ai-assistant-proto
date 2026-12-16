@@ -2,11 +2,14 @@
   "name": "ai-assistant-proto",
   "version": "0.1.0",
   "private": true,
-  "description": "Survey Creator AI assistant demo: the SurveyJS AI protocol with the survey-ai-server package behind a Next.js route",
+  "description": "Survey Creator AI assistant demo: the SurveyJS AI protocol with the survey-ai-server container behind a Next.js route",
   "scripts": {
     "dev": "next dev -p 3010",
     "build": "next build",
-    "start": "next start -p 3010"
+    "start": "next start -p 3010",
+    "ai:up": "npm --prefix ../survey-ai-server run pack:vendor && docker compose up --build -d",
+    "ai:down": "docker compose down",
+    "ai:logs": "docker compose logs -f survey-ai"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

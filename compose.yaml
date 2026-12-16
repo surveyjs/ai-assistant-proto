@@ -1,0 +1,12 @@
+# The AI server of the demo: survey-ai-server's image, built from its checkout next to this folder (its Dockerfile,
+# README "Run in a container"). npm run ai:up packs the sibling library builds into its vendor/ folder first, so the
+# container's prompts are the ones the browser runs. Its environment is .env.local, the file next dev reads too: the
+# service token is the same on both sides. The port is published on 127.0.0.1 only, for the route /api/ai/step.
+services:
+  survey-ai:
+    build: ../survey-ai-server
+    env_file: .env.local
+    ports:
+      - "127.0.0.1:8080:8080"
+    # longer than SURVEYJS_AI_STEP_TIMEOUT_MS, so a stop lets the running steps finish
+    stop_grace_period: 75s
