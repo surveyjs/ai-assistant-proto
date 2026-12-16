@@ -158,7 +158,8 @@ One file for both sides: `next dev` reads it, and `compose.yaml` gives it to the
 | `SURVEYJS_AI_OPENAI_REASONING_EFFORT` | the container, openai reasoning models such as `gpt-5.4-mini` (`low`, `medium`, `high`): the Responses API, where the model thinks before it calls a tool |
 
 The container starts only with a complete configuration and lists every problem otherwise (`npm run ai:logs`).
-Without the token the route answers 500, without a running container 502: the chat shows its error.
+Without the token the route answers 500, without a running container 502, both with `LLM_UNAVAILABLE`: the chat says
+the assistant is not available and offers Retry, and the answer's message (the network tab) says what to do.
 
 ### The mock model
 The mock model of `survey-ai-server` (`survey-ai-server/providers/mock`; the container's `SURVEYJS_AI_PROVIDER=mock`, and in Node for the checks) answers only through the protocol's tools, so everything except the language understanding is
@@ -183,7 +184,8 @@ survey", "why is petDetails hidden?". "demo retry" works here too.
 node scripts/live-check.mjs          # 28 scenarios (10 expression, 14 survey, 4 filter): the real client stacks (Node + jsdom) against the running app and container
 node scripts/live-check.mjs --local  # the same 28 with the prompts built in this process and the mock model in Node (no server)
 node scripts/raw-prompt-check.mjs    # the Raw text: the prompt as text, the calls read back from a chatbot's answer, the waiting prompts (no server)
-node scripts/chrome-prompt-check.mjs # the Chrome prompt: system prompt and schema, the window, the answer, no model, a stop - with a stand-in LanguageModel (no server)
+node scripts/chrome-prompt-check.mjs # the Chrome prompt: system prompt and schema, the window, the answer, calls at once, no model, a stop - with a stand-in LanguageModel (no server)
+node scripts/route-check.mjs         # the route /api/ai/step against a stand-in container: what it forwards, the stream, its errors (no server)
 node scripts/knowledge-check.mjs     # 8 survey scenarios that need SurveyJS property knowledge (masks, Other item, slider, rating, totals, file types, skip): a real model in the container
 node scripts/ui-check.mjs            # drives the page in Chromium, saves screenshots/01..16-*.png
 node scripts/ui-check-strong.mjs     # the strong contexts (property kinds, element), screenshots/strong
