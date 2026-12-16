@@ -5,7 +5,7 @@ import { answerAsAPI } from "@/lib/wire-mock";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// The raw model endpoint of the local assembly: the browser translates the prompt with survey-core/ai-adapters and posts
+// The raw model endpoint of the local assembly: the browser translates the prompt with survey-core/ai/adapters and posts
 // the model API's own request here; this route adds what stays on the server - the key, the model, the token limit -
 // and passes the API's answer back as is, whatever its status (survey-ai-server's PROTOCOL.md §12, "Ready-made
 // adapters"). It takes only the fields an adapter gives: a body forwarded whole would let a browser choose the model,

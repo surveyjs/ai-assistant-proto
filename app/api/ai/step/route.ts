@@ -1,6 +1,6 @@
 import { createAIHandler } from "survey-ai-server";
-import { surveyCorePrompts } from "survey-core/ai-prompts";
-import { creatorPrompts } from "survey-creator-core/ai-prompts";
+import { surveyCorePrompts } from "survey-core/ai/prompts";
+import { creatorPrompts } from "survey-creator-core/ai/prompts";
 import { createProvider } from "@/lib/provider";
 
 export const runtime = "nodejs";

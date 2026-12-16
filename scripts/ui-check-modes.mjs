@@ -1,6 +1,6 @@
 // Both prompt assemblies through the real page: the survey assistant and a Filter Control in Preview, once with the AI
 // server building the prompts (/api/ai/step), once with the browser building them (?local=1: onPrompt -> /api/llm), and
-// once with the browser translating them too (?local=1&raw=anthropic: survey-core/ai-adapters -> /api/llm-raw/anthropic);
+// once with the browser translating them too (?local=1&raw=anthropic: survey-core/ai/adapters -> /api/llm-raw/anthropic);
 // then the Prompt switch live and the plugin off and on in the local assembly.
 // Usage: node scripts/ui-check-modes.mjs [--url http://localhost:3010] [--out screenshots/modes]
 // The dev server must run with the mock provider (SURVEYJS_AI_PROVIDER=mock). Playwright comes from PLAYWRIGHT_PATH.

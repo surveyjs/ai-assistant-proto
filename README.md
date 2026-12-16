@@ -15,8 +15,8 @@ survey-creator, checked out next to this folder) with the **SurveyJS AI protocol
   expression and proposes it; nothing changes before **Accept** (`contextType: "expression"`, `mode: "propose"`).
 
 The server is one route (`app/api/ai/step/route.ts`) around `createAIHandler` of the `survey-ai-server` package with
-`prompts: [surveyCorePrompts, creatorPrompts]`, the prompt bundles of `survey-core/ai-prompts` and
-`survey-creator-core/ai-prompts`: it builds the prompts, checks the protocol version and the signatures, calls the
+`prompts: [surveyCorePrompts, creatorPrompts]`, the prompt bundles of `survey-core/ai/prompts` and
+`survey-creator-core/ai/prompts`: it builds the prompts, checks the protocol version and the signatures, calls the
 model, validates the model's tool calls and streams SSE. All survey logic (context, tools, validation, retries,
 Accept/undo) runs in the browser: survey-creator-core for Survey Creator, survey-core for the Filter Control's AI
 filter. `new CreatorAIPlugin(creator, { serviceUrl: "/api/ai" })` (components/Creator.tsx) points the plugin at the
@@ -87,7 +87,7 @@ conversation when the current one has turns: the AI server takes only the turns 
   the prompt from the same bundles; `components/local-prompt.ts` posts the neutral prompt `{ system, messages, tools }`
   to `/api/llm` and passes the model's calls back through `callback`. The turns are not signed: the history never
   leaves the browser.
-- **Raw** (Local plus `survey-core/ai-adapters`): the browser also translates the prompt to the model API
+- **Raw** (Local plus `survey-core/ai/adapters`): the browser also translates the prompt to the model API
   (`toAnthropicRequest`, `toOpenAIChatRequest` or `toOpenAIResponsesRequest`; `?raw=anthropic|openai-chat|openai-responses`)
   and posts the API's own request to `/api/llm-raw/<api>`, whose answer comes back as is and goes through the matching
   `from*Response` to `callback` (`components/local-prompt.ts`). The endpoint (`app/api/llm-raw/[api]/route.ts`) has no
@@ -109,7 +109,7 @@ language (survey-ai-server's README, "HTTP provider").
 
 ```sh
 # after changing a SurveyJS branch: rebuild what the app links to (siblings of this folder)
-cd ../survey-library/packages/survey-core && npm run build && npm run build:ai && npm run build:ai-prompts && npm run build:ai-adapters
+cd ../survey-library/packages/survey-core && npm run build && npm run build:ai && npm run build:ai:prompts && npm run build:ai:adapters
 cd ../survey-react-ui && npm run build
 cd ../../../survey-creator/packages/survey-creator-core && npm run build   # main, the AI plugin and its prompts
 cd ../survey-creator-react && npm run build
@@ -160,7 +160,7 @@ survey", "why is petDetails hidden?". "demo retry" works here too.
 ```sh
 node scripts/live-check.mjs          # 28 scenarios (10 expression, 14 survey, 4 filter): the real client stacks (Node + jsdom) against the running server
 node scripts/live-check.mjs --local  # the same 28 with the prompts built in this process and the model behind /api/llm
-node scripts/live-check.mjs --raw anthropic   # the same 28 translated by survey-core/ai-adapters to /api/llm-raw/<api> (also openai-chat, openai-responses)
+node scripts/live-check.mjs --raw anthropic   # the same 28 translated by survey-core/ai/adapters to /api/llm-raw/<api> (also openai-chat, openai-responses)
 node scripts/raw-check.mjs           # the guards of /api/llm-raw/<api>: function tools pass, a server tool gets 400
 node scripts/knowledge-check.mjs     # 8 survey scenarios that need SurveyJS property knowledge (masks, Other item, slider, rating, totals, file types, skip)
 node scripts/ui-check.mjs            # drives the page in Chromium, saves screenshots/01..16-*.png

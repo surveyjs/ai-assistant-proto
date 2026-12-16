@@ -1,7 +1,7 @@
 // Live scenarios: the real client stacks (survey-creator-core and survey-core in Node: context, restrictions, agent
 // loop, tools, validation) against the running app. Server assembly (default): the steps go to /api/ai, where
 // survey-ai-server builds the prompts. --local: the plugins build them here and onPrompt posts each to the app's /api/llm.
-// --raw <api>: the same, but onPrompt translates each prompt to that model API (survey-core/ai-adapters) and posts it to
+// --raw <api>: the same, but onPrompt translates each prompt to that model API (survey-core/ai/adapters) and posts it to
 // /api/llm-raw/<api>.
 // Usage: node scripts/live-check.mjs [--url http://localhost:3010/api/ai] [--local | --raw anthropic|openai-chat|openai-responses] [--only name]
 import { JSDOM } from "jsdom";
@@ -15,9 +15,9 @@ if (!globalThis.requestAnimationFrame) globalThis.requestAnimationFrame = (f) =>
 const { SurveyCreatorModel } = await import("survey-creator-core");
 const { CreatorAIPlugin, AIChatModel, AIProtocolEngine, openAIChat } = await import("survey-creator-core/ai");
 const { AIStepClient, SurveyAIPlugin } = await import("survey-core/ai");
-const { surveyCorePrompts } = await import("survey-core/ai-prompts");
-const { creatorPrompts } = await import("survey-creator-core/ai-prompts");
-const adapters = await import("survey-core/ai-adapters");
+const { surveyCorePrompts } = await import("survey-core/ai/prompts");
+const { creatorPrompts } = await import("survey-creator-core/ai/prompts");
+const adapters = await import("survey-core/ai/adapters");
 const { sampleSurvey } = await import("./sample-survey.mjs");
 const { ConditionRunner, SurveyModel } = await import("survey-core");
 // what a condition gives for these answers: checks compare the meaning, not the spelling ({pets} contains 'Dog' = {pets} anyof ['Dog'])

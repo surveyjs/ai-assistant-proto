@@ -1,7 +1,7 @@
 import type { AIProvider } from "survey-ai-server";
 
 // A test double for /api/llm-raw without a model key: it reads a model API's request back into the neutral prompt (the
-// inverse of survey-core/ai-adapters' to*Request), lets the mock model answer, and writes the answer as that API would.
+// inverse of survey-core/ai/adapters' to*Request), lets the mock model answer, and writes the answer as that API would.
 // It proves the wiring - browser -> adapter -> endpoint -> adapter -> plugin - not the API formats: survey-core's
 // fixtures and a run with a key do that.
 export async function answerAsAPI(api: string, body: any, provider: AIProvider, signal: AbortSignal): Promise<any> {
