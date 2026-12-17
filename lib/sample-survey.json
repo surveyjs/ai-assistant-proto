@@ -4,7 +4,7 @@
   "completedHtml": "<h3>Thank you for completing the survey!</h3>",
   "completedHtmlOnCondition": [
     {
-      "expression": "{isAdult} = false",
+      "expression": "{age} < 16",
       "html": "<h3>Thank you!</h3><p>The rest of the survey is for adults, so it ended early.</p>"
     }
   ],

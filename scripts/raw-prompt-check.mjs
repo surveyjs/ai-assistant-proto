@@ -1,8 +1,9 @@
 // The raw variant's text (Prompt: Raw): the prompt as text for a chatbot, the calls read back from a chatbot's answer,
 // and the waiting prompts (an answer, a cancel, a stop). No server, no browser: Node strips the types of
-// components/raw-prompt.ts itself.
+// lib/raw-prompt.ts and lib/prompt-text.ts themselves.
 // Usage: node scripts/raw-prompt-check.mjs
-const { toTextPrompt, fromTextAnswer, sendPromptToChatbot, rawPrompts, cancelledText, noCallsText } = await import("../components/raw-prompt.ts");
+const { toTextPrompt, sendPromptToChatbot, rawPrompts, cancelledText } = await import("../lib/raw-prompt.ts");
+const { fromTextAnswer, noCallsText } = await import("../lib/prompt-text.ts");
 
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? "  " + detail : ""}`); };

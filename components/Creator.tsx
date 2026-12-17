@@ -10,11 +10,14 @@ import "survey-core/survey-core.css";
 import "survey-creator-core/survey-creator-core.css";
 // the AI plugin's own styles (its own bundle, like collaboration)
 import "survey-creator-core/ai.css";
-import { sampleSurvey } from "./sample-survey";
-import { setupAIContexts } from "./ai-contexts";
-import { absentText, chromeModelStatus, onChromeReport, prepareChromeModel, sendPromptToChromeModel, unavailableText } from "./chrome-prompt";
-import type { ChromeModelStatus } from "./chrome-prompt";
-import { rawPrompts, sendPromptToChatbot } from "./raw-prompt";
+// A survey with the cases the AI flows need: ambiguous names (income / householdIncome), choices, dates, a dynamic
+// panel, a matrix, and logic of every kind - conditions, expressions, calculated values, validators, a trigger.
+// The JSON is shared with the Node scripts (scripts/sample-survey.mjs).
+import sampleSurvey from "@/lib/sample-survey.json";
+import { setupAIContexts } from "@/lib/ai-contexts";
+import { absentText, chromeModelStatus, onChromeReport, prepareChromeModel, sendPromptToChromeModel, unavailableText } from "@/lib/chrome-prompt";
+import type { ChromeModelStatus } from "@/lib/chrome-prompt";
+import { rawPrompts, sendPromptToChatbot } from "@/lib/raw-prompt";
 import RawPromptDialog from "./RawPromptDialog";
 
 // The two prompt assemblies of one API. Server: the AI server (/api/ai, the survey-ai-server container) builds the
@@ -29,8 +32,12 @@ const transport = { raw: false };
 
 const STORAGE_KEY = "ai-assistant-proto-survey";
 const PRESET_KEY = "ai-assistant-proto-ai-preset";
-const LOCAL_KEY = "ai-assistant-proto-ai-local";
-const RAW_KEY = "ai-assistant-proto-ai-raw";
+const PROMPT_KEY = "ai-assistant-proto-ai-prompt";
+
+// The Prompt switch: the AI server builds the prompt (server), or the browser does and Chrome's built-in model (chrome)
+// or a person with any chatbot (raw) answers it
+type PromptMode = "server" | "chrome" | "raw";
+const promptModes: Array<PromptMode> = ["server", "chrome", "raw"];
 
 // The presets of the "AI setup" bar: each is one ai.updateOptions(...) call. Every preset sets every option, so
 // switching between them never keeps a value of the previous one.
@@ -72,42 +79,25 @@ function createAIPlugin(creator: SurveyCreator, preset: string, local: boolean):
   return ai;
 }
 
-// the preset from the URL (?ai=survey, ?ai=off) wins over the stored one, so a check can open a preset directly
+// The bar's settings: the one in the URL (?ai=survey, ?prompt=raw) wins over the stored one, so a check can open it
+// directly; a choice goes to both
+function readSetting(param: string, key: string): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get(param) || window.localStorage.getItem(key);
+}
+function writeSetting(param: string, key: string, value: string): void {
+  window.localStorage.setItem(key, value);
+  const url = new URL(window.location.href);
+  url.searchParams.set(param, value);
+  window.history.replaceState(null, "", url.toString());
+}
 function initialPreset(): string {
-  if (typeof window === "undefined") return "all";
-  const fromUrl = new URLSearchParams(window.location.search).get("ai");
-  const value = fromUrl || window.localStorage.getItem(PRESET_KEY) || "all";
+  const value = readSetting("ai", PRESET_KEY);
   return value === "off" || aiPresets.some(p => p.id === value) ? value : "all";
 }
-function storePreset(value: string): void {
-  window.localStorage.setItem(PRESET_KEY, value);
-  const url = new URL(window.location.href);
-  url.searchParams.set("ai", value);
-  window.history.replaceState(null, "", url.toString());
-}
-// the assembly from the URL (?local=1 or 0) wins over the stored one
-function initialLocal(): boolean {
-  if (typeof window === "undefined") return false;
-  const fromUrl = new URLSearchParams(window.location.search).get("local");
-  return (fromUrl !== null ? fromUrl : window.localStorage.getItem(LOCAL_KEY)) === "1";
-}
-function storeLocal(value: boolean): void {
-  window.localStorage.setItem(LOCAL_KEY, value ? "1" : "0");
-  const url = new URL(window.location.href);
-  url.searchParams.set("local", value ? "1" : "0");
-  window.history.replaceState(null, "", url.toString());
-}
-// the raw variant of the local assembly (?raw=1: the prompt as text for a chatbot; else Chrome's built-in model)
-function initialRaw(): boolean {
-  if (typeof window === "undefined") return false;
-  const fromUrl = new URLSearchParams(window.location.search).get("raw");
-  return (fromUrl !== null ? fromUrl : window.localStorage.getItem(RAW_KEY)) === "1";
-}
-function storeRaw(value: boolean): void {
-  window.localStorage.setItem(RAW_KEY, value ? "1" : "");
-  const url = new URL(window.location.href);
-  if (value) url.searchParams.set("raw", "1"); else url.searchParams.delete("raw");
-  window.history.replaceState(null, "", url.toString());
+function initialMode(): PromptMode {
+  const value = readSetting("prompt", PROMPT_KEY) as PromptMode;
+  return promptModes.indexOf(value) > -1 ? value : "server";
 }
 
 // The Prompt bar's Chrome: unknown until checked; absent or unavailable cannot be chosen; a click on a model to
@@ -120,7 +110,7 @@ function chromeTitle(status: ChromeModelStatus | undefined): string {
   return "The browser builds the prompt; Chrome's built-in model answers it on this device.";
 }
 
-function AISetupBar(props: { preset: string, lastPreset: string, onPreset: (id: string) => void, onToggle: () => void, local: boolean, raw: boolean, onMode: (local: boolean, raw: boolean) => void,
+function AISetupBar(props: { preset: string, onPreset: (id: string) => void, onToggle: () => void, mode: PromptMode, onMode: (mode: PromptMode) => void,
   chrome: ChromeModelStatus | undefined, chromeProgress: number | undefined, chromeError: string, onChrome: () => void }) {
   const off = props.preset === "off";
   const chromeOff = props.chrome === "absent" || props.chrome === "unavailable";
@@ -136,13 +126,13 @@ function AISetupBar(props: { preset: string, lastPreset: string, onPreset: (id: 
           onClick={() => props.onPreset(p.id)}>{p.title}</button>
       ))}
       <span style={{ flex: "1 1 auto" }}></span>
-      {!!props.chromeError && props.local && !props.raw &&
+      {!!props.chromeError && props.mode === "chrome" &&
         <span data-chrome-error title={props.chromeError} style={{ color: "#e60a3e", maxWidth: 420, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{props.chromeError}</span>}
       <b style={{ marginRight: 4 }}>Prompt</b>
-      <button data-mode="server" style={button(!props.local)} onClick={() => props.onMode(false, false)}>Server</button>
-      <button data-mode="chrome" disabled={chromeOff} title={chromeTitle(props.chrome)} style={{ ...button(props.local && !props.raw), opacity: chromeOff ? 0.5 : 1 }}
+      <button data-mode="server" style={button(props.mode === "server")} onClick={() => props.onMode("server")}>Server</button>
+      <button data-mode="chrome" disabled={chromeOff} title={chromeTitle(props.chrome)} style={{ ...button(props.mode === "chrome"), opacity: chromeOff ? 0.5 : 1 }}
         onClick={props.onChrome}>{props.chromeProgress !== undefined ? `Chrome ${Math.round(props.chromeProgress * 100)}%` : "Chrome"}</button>
-      <button data-mode="raw" style={button(props.local && props.raw)} onClick={() => props.onMode(true, true)}>Raw</button>
+      <button data-mode="raw" style={button(props.mode === "raw")} onClick={() => props.onMode("raw")}>Raw</button>
       <span style={{ width: 12 }}></span>
       <button data-preset="toggle" style={button(false)} onClick={props.onToggle}>{off ? "Plugin off - turn on" : "Plugin on - turn off"}</button>
     </div>
@@ -154,9 +144,10 @@ export default function Creator() {
   const [preset, setPreset] = useState<string>(initialPreset);
   const [lastPreset, setLastPreset] = useState<string>(() => { const p = initialPreset(); return p === "off" ? "all" : p; });
   const [ai, setAI] = useState<CreatorAIPlugin | undefined>(undefined);
-  const [local, setLocal] = useState<boolean>(initialLocal);
-  const [raw, setRaw] = useState<boolean>(initialRaw);
-  useEffect(() => { transport.raw = local && raw; }, [local, raw]);
+  const [mode, setMode] = useState<PromptMode>(initialMode);
+  // the assembly: the AI server builds the prompts (server), or the browser does (chrome, raw)
+  const local = mode !== "server";
+  useEffect(() => { transport.raw = mode === "raw"; }, [mode]);
   const [chrome, setChrome] = useState<ChromeModelStatus | undefined>(undefined);
   const [chromeProgress, setChromeProgress] = useState<number | undefined>(undefined);
   // the reason of the built-in model's last error: the chat shows its own text
@@ -201,10 +192,10 @@ export default function Creator() {
     (window as any).rawPrompts = rawPrompts;
     (window as any).resetSurvey = () => { window.localStorage.removeItem(STORAGE_KEY); creator.JSON = sampleSurvey; };
   }, [creator, ai]);
-  const choose = (id: string) => { setPreset(id); setLastPreset(id); storePreset(id); };
-  const chooseMode = (value: boolean, rawText: boolean) => { setLocal(value); storeLocal(value); setRaw(rawText); storeRaw(rawText); };
+  const choose = (id: string) => { setPreset(id); setLastPreset(id); writeSetting("ai", PRESET_KEY, id); };
+  const chooseMode = (value: PromptMode) => { setMode(value); writeSetting("prompt", PROMPT_KEY, value); };
   const chooseChrome = () => {
-    chooseMode(true, false);
+    chooseMode("chrome");
     if (chrome !== "downloadable" && chrome !== "downloading") return;
     setChromeProgress(0);
     // create() runs in this click: the download needs the user's activation
@@ -215,11 +206,11 @@ export default function Creator() {
   const toggle = () => {
     const next = preset === "off" ? lastPreset : "off";
     setPreset(next);
-    storePreset(next);
+    writeSetting("ai", PRESET_KEY, next);
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <AISetupBar preset={preset} lastPreset={lastPreset} onPreset={choose} onToggle={toggle} local={local} raw={raw} onMode={chooseMode}
+      <AISetupBar preset={preset} onPreset={choose} onToggle={toggle} mode={mode} onMode={chooseMode}
         chrome={chrome} chromeProgress={chromeProgress} chromeError={chromeError} onChrome={chooseChrome} />
       <div style={{ flex: "1 1 auto", minHeight: 0 }}>
         <SurveyCreatorComponent creator={creator} />
