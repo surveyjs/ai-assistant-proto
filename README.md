@@ -106,8 +106,8 @@ signed.
 developer.chrome.com/docs/ai/prompt-api): desktop Chrome 148 or later on Windows 10/11, macOS 13+, Linux or a Chromebook
 Plus, with 22 GB free on the profile's disk and a GPU with more than 4 GB of VRAM or 16 GB of RAM and 4 cores.
 
-- The instructions and the tools (their JSON Schemas as text) are the session's system prompt, one session per system
-  prompt, cloned for each step of a request; the conversation is the prompt. The Prompt API's own tool use is not
+- The instructions and the tools (their JSON Schemas as text, on one line) are the session's system prompt, one session
+  per system prompt, cloned for each step of a request; the conversation is the prompt. The Prompt API's own tool use is not
   stable, so the answer is JSON held to a schema of the tools' calls (`responseConstraint`, each call to its tool's
   arguments; a looser one, the tools' names only, where Chrome cannot take it), not repeated as input.
 - The bar's **Chrome** is off, with the reason in its tooltip, without the API or with a model the device cannot run;
@@ -115,9 +115,16 @@ Plus, with 22 GB free on the profile's disk and a GPU with more than 4 GB of VRA
 - A prompt larger than the session's context window is not sent: the call fails, the chat shows its own error, and the
   bar shows the reason with both numbers. The console logs `[chrome] <context>: <tokens> / <window> tokens` for every
   call. Server takes any size.
-- The sizes, counted by the checks' stand-in at about 4 characters a token: the survey assistant about 12,500 tokens
-  (its instructions and its tools' schemas), a Filter Control about 5,200. Whether they fit the model of a given
-  Chrome, and how well a small model on the device calls the tools, is to measure in that Chrome (the console line).
+- The survey assistant's prompt is small: its context is a summary of the survey (title, counts, page names), not its
+  JSON, and the first prompt offers only the reads, `ask_user`, `reply` and `load_instructions`. The model reads what a
+  request needs (`search_elements`, `get_outline`, `get_element`) and loads a skill - `add`, `change`, `move-remove`,
+  `logic` or `translate` - whose instructions and write tools come into the prompt from its next call on. In Chrome the
+  app sets the plugin's `contextTokens` to 1500 (`ai.updateOptions`), so a read returns at most that much; Server and
+  Raw keep 6000.
+- The sizes of the system prompt in Chrome, at about 4 characters a token: the survey assistant about 2,100 tokens, a
+  skill 800-1,400 more; the element assistant about 1,850; an expression about 3,700; a Filter Control about 4,200.
+  Whether a request fits the model of a given Chrome, and how well a small model on the device calls the tools, is to
+  measure in that Chrome (the console line).
 
 ## Run
 
@@ -164,13 +171,15 @@ the assistant is not available and offers Retry, and the answer's message (the n
 
 ### The mock model
 The mock model of `survey-ai-server` (`survey-ai-server/providers/mock`; the container's `SURVEYJS_AI_PROVIDER=mock`, and in Node for the checks) answers only through the protocol's tools, so everything except the language understanding is
-real: signing, `load_instructions` (it loads `explain` before explaining), validation and the automatic fix,
+real: signing, `load_instructions` (it loads `explain` before explaining an expression), validation and the automatic fix,
 `ask_user`, refusals. It understands phrases like: "18 or older", "lives in Germany or France", "income above 50000"
 (asks which income question), "is a student", "unless None is selected in pets", "sum of the amount column of the
 expenses matrix", "explain this expression", "write me a cover letter" (refusal), "make it required" (out of scope).
 Add **"demo retry"** to a request to make its first suggestion misspell a name: the window shows the automatic fix.
 
-Its survey part is the survey assistant's demo model. Phrases: "add an e-mail question after age",
+Its survey part is the survey assistant's demo model. Like a real model it reads the survey first (`get_element` of
+the survey and of each page the context's summary names), then loads the skill that brings the write tool it needs
+(`add`, `change`, `move-remove`, `logic`, `translate`), then writes: a request takes two steps. Phrases: "add an e-mail question after age",
 "add a rating question about overall satisfaction", "add a dropdown question about size with options S, M, L",
 "add a page Contact with name, email and phone", "create a customer satisfaction survey", "make income and
 householdIncome required", "make all questions on About you required", "show comments only if pets is Dog",

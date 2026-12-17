@@ -86,8 +86,10 @@ async function send(contextType = "survey", controller = new AbortController(), 
 
 // the prompt
 const p = toChromePrompt(prompt);
-check("prompt: the system has the instructions and every tool with its schema",
-  p.system.includes("You edit SurveyJS surveys.") && p.system.includes("<tool name=\"add_question\">") && p.system.includes("<tool name=\"reply\">") && p.system.includes("\"required\": [\n    \"name\"\n  ]"));
+// the schemas on one line: the built-in model's context window is small
+check("prompt: the system has the instructions and every tool with its schema, on one line",
+  p.system.includes("You edit SurveyJS surveys.") && p.system.includes("<tool name=\"add_question\">") && p.system.includes("<tool name=\"reply\">") &&
+  p.system.includes("Arguments (JSON Schema): " + JSON.stringify(prompt.tools[0].parameters) + "\n") && !p.system.includes("```"));
 check("prompt: the text is the conversation", p.text.includes("<user>\nadd an e-mail question after age\n</user>") && p.text.includes("<tool_result id=\"call_1\">") && !p.text.includes("<tools>"));
 check("prompt: the schema allows each tool with its own arguments",
   same(p.schema.properties.toolCalls.items.anyOf.map(a => a.properties.name.const), ["add_question", "reply"]) && same(p.schema.properties.toolCalls.items.anyOf[0].properties.args, prompt.tools[0].parameters) && p.schema.properties.toolCalls.minItems === 1);

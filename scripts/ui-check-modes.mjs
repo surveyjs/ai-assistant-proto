@@ -228,8 +228,12 @@ for (const mode of ["server", "chrome", "raw"]) {
 // the Prompt switch without a reload: server -> chrome, the next request goes to the built-in model
 {
   const { page, errors, calls } = await open("server");
+  const serverTokens = await page.evaluate(() => window.aiPlugin.contextTokens);
   await page.click("[data-mode=chrome]");
   await page.waitForFunction(() => window.aiPlugin.isLocal, null, { timeout: 10000 });
+  // the built-in model's small window: each read of the survey assistant returns less
+  const chromeTokens = await page.evaluate(() => window.aiPlugin.contextTokens);
+  check("switch: the read budget follows the mode (Server 6000, Chrome 1500)", serverTokens === 6000 && chromeTokens === 1500, `${serverTokens} -> ${chromeTokens}`);
   calls.length = 0;
   check("switch: the survey assistant after Server -> Chrome", await askAssistant(page, "add an e-mail question after age", "email"));
   check("switch: the built-in model answered, no request went out", await chromeCalls(page) > 0 && calls.length === 0, calls.join(" "));
@@ -237,6 +241,8 @@ for (const mode of ["server", "chrome", "raw"]) {
   // Chrome -> Raw: the next prompt waits in the dialog instead of going to the built-in model
   await page.click("[data-mode=raw]");
   check("switch: the URL says prompt=raw", new URL(page.url()).searchParams.get("prompt") === "raw");
+  await page.waitForFunction(() => window.aiPlugin.contextTokens === 6000, null, { timeout: 10000 }).catch(() => {});
+  check("switch: Raw takes the default read budget", await page.evaluate(() => window.aiPlugin.contextTokens) === 6000);
   const before = await chromeCalls(page);
   const filter = await withChatbot(page, () => askPreviewFilter(page));
   check("switch: after Chrome -> Raw the chatbot answers", filter.result.status === "answer" && filter.rounds > 0 && calls.length === 0 && await chromeCalls(page) === before,

@@ -15,7 +15,7 @@ import "survey-creator-core/ai.css";
 // The JSON is shared with the Node scripts (scripts/sample-survey.mjs).
 import sampleSurvey from "@/lib/sample-survey.json";
 import { setupAIContexts } from "@/lib/ai-contexts";
-import { absentText, chromeModelStatus, onChromeReport, prepareChromeModel, sendPromptToChromeModel, unavailableText } from "@/lib/chrome-prompt";
+import { absentText, chromeContextTokens, chromeModelStatus, onChromeReport, prepareChromeModel, sendPromptToChromeModel, unavailableText } from "@/lib/chrome-prompt";
 import type { ChromeModelStatus } from "@/lib/chrome-prompt";
 import { rawPrompts, sendPromptToChatbot } from "@/lib/raw-prompt";
 import RawPromptDialog from "./RawPromptDialog";
@@ -66,9 +66,11 @@ function createCreator(): SurveyCreator {
 }
 
 // The AI assistant is a plugin: the creator itself has no AI option. Off = ai.dispose(); on = a new plugin.
-function createAIPlugin(creator: SurveyCreator, preset: string, local: boolean): CreatorAIPlugin {
+// the budget of what one read of the survey assistant returns: small for Chrome's built-in model (chrome-prompt.ts)
+const contextTokensOf = (mode: PromptMode): number => mode === "chrome" ? chromeContextTokens : 6000;
+function createAIPlugin(creator: SurveyCreator, preset: string, mode: PromptMode): CreatorAIPlugin {
   const options = (aiPresets.find(p => p.id === preset) || aiPresets[0]).options;
-  const ai = new CreatorAIPlugin(creator, { ...options, serviceUrl, prompts: local ? aiPrompts : undefined });
+  const ai = new CreatorAIPlugin(creator, { ...options, serviceUrl, prompts: mode !== "server" ? aiPrompts : undefined, contextTokens: contextTokensOf(mode) });
   // the local assembly's model call is the application's; the plugin raises onPrompt only when it has prompts
   ai.onPrompt.add((_, o) => { if (transport.raw) sendPromptToChatbot(o); else void sendPromptToChromeModel(o); });
   // where a host adds auth headers or redacts the context
@@ -163,12 +165,16 @@ export default function Creator() {
       if (!!ai) { ai.dispose(); setAI(undefined); }
       return;
     }
-    if (!ai || ai.isDisposed) { setAI(createAIPlugin(creator, preset, local)); return; }
+    if (!ai || ai.isDisposed) { setAI(createAIPlugin(creator, preset, mode)); return; }
     ai.updateOptions((aiPresets.find(p => p.id === preset) || aiPresets[0]).options);
   }, [preset, ai, creator]);
   // the assembly follows the switch in place: prompts on (local) or off (the AI server); Preview takes it when it opens next.
   // To the AI server, a conversation that has turns starts again: the server takes only the turns it signed, and the
   // turns built in the browser are not signed
+  useEffect(() => {
+    if (!ai || ai.isDisposed || ai.contextTokens === contextTokensOf(mode)) return;
+    ai.updateOptions({ contextTokens: contextTokensOf(mode) });
+  }, [mode, ai]);
   useEffect(() => {
     if (!ai || ai.isDisposed || ai.isLocal === local) return;
     ai.updateOptions({ prompts: local ? aiPrompts : null });
