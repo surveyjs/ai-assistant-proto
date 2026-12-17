@@ -12,23 +12,29 @@ function fenced(text: string, lang: string): string {
   return fence + lang + "\n" + text + "\n" + fence;
 }
 export const json = (value: any): string => fenced(JSON.stringify(value, null, 2), "json");
+// compact: JSON on one line, for a model with a small context window (Chrome's); a chatbot's prompt is pretty for its reader
+const inline = (value: any): string => JSON.stringify(value);
 
 export function instructionsText(prompt: AIPrompt): string {
   return ["<instructions>", prompt.system.trim(), "</instructions>"].join("\n");
 }
-export function toolsText(prompt: AIPrompt): string {
+export function toolsText(prompt: AIPrompt, compact: boolean = false): string {
   const parts: Array<string> = ["<tools>"];
   prompt.tools.forEach(t => {
-    parts.push("<tool name=\"" + t.name + "\">", t.description.trim(), "", "Arguments (JSON Schema):", json(t.parameters), "</tool>");
+    if (compact) parts.push("<tool name=\"" + t.name + "\">", t.description.trim(), "Arguments (JSON Schema): " + inline(t.parameters), "</tool>");
+    else parts.push("<tool name=\"" + t.name + "\">", t.description.trim(), "", "Arguments (JSON Schema):", json(t.parameters), "</tool>");
   });
   parts.push("</tools>");
   return parts.join("\n");
 }
-export function conversationText(prompt: AIPrompt): string {
+export function conversationText(prompt: AIPrompt, compact: boolean = false): string {
   const parts: Array<string> = ["<conversation>"];
   prompt.messages.forEach(m => {
     if (m.role === "user") parts.push("<user>", m.content, "</user>");
-    else if (m.role === "assistant") parts.push("<assistant>", json({ toolCalls: m.toolCalls.map(c => ({ id: c.id, name: c.name, args: c.args })) }), "</assistant>");
+    else if (m.role === "assistant") {
+      const calls = { toolCalls: m.toolCalls.map(c => ({ id: c.id, name: c.name, args: c.args })) };
+      parts.push("<assistant>", compact ? inline(calls) : json(calls), "</assistant>");
+    }
     else parts.push("<tool_result id=\"" + m.toolCallId + "\">", m.content, "</tool_result>");
   });
   parts.push("</conversation>");

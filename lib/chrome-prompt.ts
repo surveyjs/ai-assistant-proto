@@ -35,6 +35,10 @@ const notReadyText = "Chrome's built-in model is not downloaded yet: choose Chro
 const tooLargeText = (tokens: number, windowSize: number): string =>
   `The prompt takes ${tokens} tokens; the built-in model takes ${windowSize}. Use Server for this request.`;
 
+// The survey assistant reads the survey with tools, each result within the plugin's contextTokens: with the built-in
+// model a read returns at most this many tokens (the AI server's models take the default, 6000)
+export const chromeContextTokens = 1500;
+
 const languageModel = (): ChromeLanguageModel | undefined => (globalThis as any).LanguageModel;
 // the same options for availability() and create(): the prompts of the bundles are English
 const languages = { expectedInputs: [{ type: "text", languages: ["en"] }], expectedOutputs: [{ type: "text", languages: ["en"] }] };
@@ -65,15 +69,15 @@ const answerFormat = "Answer with your next turn only: a JSON object {\"toolCall
   "with one or more calls of the tools above. The args of a call match its tool's JSON Schema.";
 
 // The neutral prompt for the built-in model: the instructions and the tools are the session's system prompt (the same
-// for every step of a request), the conversation is the prompt. schema holds each call to its tool's arguments;
-// looseSchema, for a Chrome that cannot take it, only to the tools' names.
+// for every step of a request), the conversation is the prompt; their JSON on one line, for the small context window.
+// schema holds each call to its tool's arguments; looseSchema, for a Chrome that cannot take it, only to the tools' names.
 export function toChromePrompt(prompt: AIPrompt): { system: string, text: string, schema: object, looseSchema: object } {
   const calls = (items: object): object => ({
     type: "object", properties: { toolCalls: { type: "array", minItems: 1, items } }, required: ["toolCalls"], additionalProperties: false,
   });
   return {
-    system: [intro, "", instructionsText(prompt), "", toolsText(prompt), "", answerFormat].join("\n"),
-    text: conversationText(prompt),
+    system: [intro, "", instructionsText(prompt), "", toolsText(prompt, true), "", answerFormat].join("\n"),
+    text: conversationText(prompt, true),
     schema: calls({
       anyOf: prompt.tools.map(t => ({
         type: "object", properties: { name: { const: t.name }, args: t.parameters }, required: ["name", "args"], additionalProperties: false,
