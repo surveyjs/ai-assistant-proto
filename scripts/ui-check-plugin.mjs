@@ -1,6 +1,6 @@
 // P8: drives the AI plugin's options, events and contexts in Chromium through the real page and saves numbered
 // screenshots. Usage: node scripts/ui-check-plugin.mjs [--url http://localhost:3010] [--out screenshots/plugin]
-// The dev server must run with the mock provider (SURVEYJS_AI_PROVIDER=mock).
+// The AI server container must run the mock provider (SURVEYJS_AI_PROVIDER=mock in .env.local).
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";

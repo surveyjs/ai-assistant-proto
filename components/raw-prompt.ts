@@ -26,20 +26,33 @@ const answerFormat = [
   "The args of a call must match its tool's JSON Schema. Always answer by calling one or more of the tools. Never answer with plain text.",
 ].join("\n");
 
-// The neutral prompt { system, messages, tools } as one text for a chatbot
-export function toTextPrompt(prompt: AIPrompt): string {
-  const parts: Array<string> = [intro, "", "<instructions>", prompt.system.trim(), "</instructions>", "", "<tools>"];
+// The parts of the neutral prompt { system, messages, tools } as text: the raw text below, and the Chrome variant's
+// system prompt and conversation (chrome-prompt.ts)
+export function instructionsText(prompt: AIPrompt): string {
+  return ["<instructions>", prompt.system.trim(), "</instructions>"].join("\n");
+}
+export function toolsText(prompt: AIPrompt): string {
+  const parts: Array<string> = ["<tools>"];
   prompt.tools.forEach(t => {
     parts.push("<tool name=\"" + t.name + "\">", t.description.trim(), "", "Arguments (JSON Schema):", json(t.parameters), "</tool>");
   });
-  parts.push("</tools>", "", "<conversation>");
+  parts.push("</tools>");
+  return parts.join("\n");
+}
+export function conversationText(prompt: AIPrompt): string {
+  const parts: Array<string> = ["<conversation>"];
   prompt.messages.forEach(m => {
     if (m.role === "user") parts.push("<user>", m.content, "</user>");
     else if (m.role === "assistant") parts.push("<assistant>", json({ toolCalls: m.toolCalls.map(c => ({ id: c.id, name: c.name, args: c.args })) }), "</assistant>");
     else parts.push("<tool_result id=\"" + m.toolCallId + "\">", m.content, "</tool_result>");
   });
-  parts.push("</conversation>", "", "<answer_format>", answerFormat, "</answer_format>");
+  parts.push("</conversation>");
   return parts.join("\n");
+}
+
+// The neutral prompt as one text for a chatbot
+export function toTextPrompt(prompt: AIPrompt): string {
+  return [intro, "", instructionsText(prompt), "", toolsText(prompt), "", conversationText(prompt), "", "<answer_format>", answerFormat, "</answer_format>"].join("\n");
 }
 
 export type RawToolCall = { id?: string, name: string, args: any };
