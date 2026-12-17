@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState, useSyncExternalStore } from "react";
-import { fromTextAnswer, rawPromptsSnapshot, subscribeRawPrompts } from "./raw-prompt";
-import type { RawPromptRequest } from "./raw-prompt";
+import { fromTextAnswer } from "@/lib/prompt-text";
+import { rawPromptsSnapshot, subscribeRawPrompts } from "@/lib/raw-prompt";
+import type { RawPromptRequest } from "@/lib/raw-prompt";
 
 // The raw variant's dialog (Prompt: Raw): the first prompt waiting for a chatbot - its text to copy, the chatbot's
 // answer to paste back. The data-raw-* attributes are for scripts/ui-check-modes.mjs.

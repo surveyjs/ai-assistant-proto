@@ -1,8 +1,8 @@
 // The Chrome variant of the local assembly (Prompt: Chrome): the neutral prompt for Chrome's built-in model (Prompt
 // API, Gemini Nano), its size against the session's context window, the answer read back. No browser: a stand-in
-// LanguageModel plays the API, and Node strips the types of components/chrome-prompt.ts itself.
+// LanguageModel plays the API, and Node strips the types of lib/chrome-prompt.ts itself.
 // Usage: node scripts/chrome-prompt-check.mjs
-const { toChromePrompt, sendPromptToChromeModel, chromeModelStatus, prepareChromeModel, onChromeReport } = await import("../components/chrome-prompt.ts");
+const { toChromePrompt, sendPromptToChromeModel, chromeModelStatus, prepareChromeModel, onChromeReport } = await import("../lib/chrome-prompt.ts");
 
 const results = [];
 const check = (name, ok, detail) => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? "  " + detail : ""}`); };

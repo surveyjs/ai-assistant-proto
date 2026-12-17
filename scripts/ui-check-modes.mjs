@@ -1,8 +1,8 @@
 // The prompt assemblies through the real page: the survey assistant and a Filter Control in Preview, once with the AI
 // server building the prompts (/api/ai/step -> the survey-ai-server container), once with the browser building them for
-// Chrome's built-in model (?local=1: onPrompt -> LanguageModel; headless Chromium has no model, so this script puts a
+// Chrome's built-in model (?prompt=chrome: onPrompt -> LanguageModel; headless Chromium has no model, so this script puts a
 // stand-in LanguageModel into the page whose answers come from survey-ai-server's mock model in Node), and once with
-// the browser showing them as text for a chatbot (?local=1&raw=1: the dialog; this script plays the chatbot with the
+// the browser showing them as text for a chatbot (?prompt=raw: the dialog; this script plays the chatbot with the
 // same mock and pastes its calls back as a chatbot writes them); then the raw dialog's own cases, Chrome's download,
 // window and absence, the Prompt switch live and the plugin off and on in the local assembly.
 // Usage: node scripts/ui-check-modes.mjs [--url http://localhost:3010] [--out screenshots/modes]
@@ -79,7 +79,7 @@ async function open(mode, model = { window: 1000000 }) {
   page.on("console", m => { if (m.text().startsWith("[chrome]")) state.chrome.push(m.text()); });
   await page.exposeFunction("mockAnswer", answerOf);
   await page.addInitScript(installLanguageModel, model);
-  await page.goto(url + "/?ai=all&local=" + (mode === "server" ? "0" : "1") + "&raw=" + (mode === "raw" ? "1" : "0"));
+  await page.goto(url + "/?ai=all&prompt=" + mode);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.waitForFunction(() => !!window.creator && !!window.aiPlugin && !!document.querySelector("[data-sv-drop-target-survey-element]"), null, { timeout: 120000 });
@@ -233,10 +233,10 @@ for (const mode of ["server", "chrome", "raw"]) {
   calls.length = 0;
   check("switch: the survey assistant after Server -> Chrome", await askAssistant(page, "add an e-mail question after age", "email"));
   check("switch: the built-in model answered, no request went out", await chromeCalls(page) > 0 && calls.length === 0, calls.join(" "));
-  check("switch: the URL says local=1", new URL(page.url()).searchParams.get("local") === "1");
+  check("switch: the URL says prompt=chrome", new URL(page.url()).searchParams.get("prompt") === "chrome");
   // Chrome -> Raw: the next prompt waits in the dialog instead of going to the built-in model
   await page.click("[data-mode=raw]");
-  check("switch: the URL says raw=1", new URL(page.url()).searchParams.get("raw") === "1");
+  check("switch: the URL says prompt=raw", new URL(page.url()).searchParams.get("prompt") === "raw");
   const before = await chromeCalls(page);
   const filter = await withChatbot(page, () => askPreviewFilter(page));
   check("switch: after Chrome -> Raw the chatbot answers", filter.result.status === "answer" && filter.rounds > 0 && calls.length === 0 && await chromeCalls(page) === before,

@@ -28,7 +28,7 @@ points the plugin at the route; the Filter Controls of its Preview get the same 
 ## The AI assistant is a plugin (`survey-creator-core/ai`)
 
 The creator has no AI option or event: everything comes from `CreatorAIPlugin` (its own bundle and CSS, like the
-collaboration plugin). See `components/Creator.tsx` and `components/ai-contexts.ts`.
+collaboration plugin). See `components/Creator.tsx` and `lib/ai-contexts.ts`.
 
 ```ts
 import { CreatorAIPlugin } from "survey-creator-core/ai";
@@ -54,7 +54,7 @@ placeholder; operations can only narrow; `allow = false`), `onRequestSending` (h
 (narrow only). This app hides the AI button of texts except title and description, adds a company suggestion to page
 conversations, and keeps the survey assistant from removing elements on the designer tab.
 
-**Add or modify a context** (`components/ai-contexts.ts`) — no server change: a new context talks to one of the
+**Add or modify a context** (`lib/ai-contexts.ts`) — no server change: a new context talks to one of the
 server's four context types; its `instructions` reach the server as `context.instructions` (appended after the bundle's
 instructions, max 2000 characters).
 
@@ -81,7 +81,7 @@ kind it does not know.
 ## Prompt assemblies (the **Prompt** switch)
 
 The same plugin, contexts and checks; only the place where the prompt is built differs. The **Prompt** switch of the
-"AI setup" bar changes it live (`?local=1` is Chrome, `?local=1&raw=1` Raw); the Preview takes it when it opens next.
+"AI setup" bar changes it live (`?prompt=server|chrome|raw`); the Preview takes it when it opens next.
 Switching to Server starts a new conversation when the current one has turns: the AI server takes only the turns it
 signed.
 
@@ -90,18 +90,19 @@ signed.
 - **Chrome** (`CreatorAIPlugin({ prompts: [surveyCorePrompts, creatorPrompts] })` and `onPrompt`): the browser builds
   the prompt from the same bundles, and Chrome's built-in model answers it on the device (below). No model endpoint,
   no key: the app has no model code. The turns are not signed: the history never leaves the browser.
-- **Raw** (the browser's prompt with a person and any chatbot as the model; `?local=1&raw=1`): no model endpoint and no
+- **Raw** (the browser's prompt with a person and any chatbot as the model; `?prompt=raw`): no model endpoint and no
   key. The browser shows each prompt as text in a dialog (`components/RawPromptDialog.tsx`): the instructions, the
-  tools with their JSON Schemas, the conversation and the answer format (`toTextPrompt` in `components/raw-prompt.ts`).
+  tools with their JSON Schemas, the conversation and the answer format (`toTextPrompt` in `lib/raw-prompt.ts`).
   Copy it into a new chat of any chatbot (the text is the whole prompt), paste the chatbot's answer back and Send:
-  `fromTextAnswer` finds its JSON calls (a ```` ```json ```` block in prose, a bare array or one call; `args`,
-  `arguments` or `input`) and passes them to `callback`, and the step core checks them as it checks a model's. A wrong
-  call gets the core's retry, which is one more prompt to copy; one message of the author can take several prompts
-  (instructions to load, a retry, the next step after the calls ran). Cancel is an error the user sees.
+  `fromTextAnswer` (`lib/prompt-text.ts`, shared with Chrome) finds its JSON calls (a ```` ```json ```` block in
+  prose, a bare array or one call; `args`, `arguments` or `input`) and passes them to `callback`, and the step core
+  checks them as it checks a model's. A wrong call gets the core's retry, which is one more prompt to copy; one message
+  of the author can take several prompts (instructions to load, a retry, the next step after the calls ran). Cancel is
+  an error the user sees.
 
 ### Chrome's built-in model
 
-`components/chrome-prompt.ts` sends the browser's prompt to the Prompt API's `LanguageModel` (Gemini Nano;
+`lib/chrome-prompt.ts` sends the browser's prompt to the Prompt API's `LanguageModel` (Gemini Nano;
 developer.chrome.com/docs/ai/prompt-api): desktop Chrome 148 or later on Windows 10/11, macOS 13+, Linux or a Chromebook
 Plus, with 22 GB free on the profile's disk and a GPU with more than 4 GB of VRAM or 16 GB of RAM and 4 cores.
 
@@ -141,7 +142,7 @@ npm run dev                    # http://localhost:3010 (delete .next and restart
 text), `npm run ai:down` stops it.
 
 Click the AI button in the toolbar (survey assistant), or select a question, open **Conditions** and click the AI button
-next to an expression editor. The sample survey (`components/sample-survey.json`) has logic of every kind to work
+next to an expression editor. The sample survey (`lib/sample-survey.json`) has logic of every kind to work
 with. Browser console: `resetSurvey()` restores it.
 
 ## The AI server's model (`.env.local`)

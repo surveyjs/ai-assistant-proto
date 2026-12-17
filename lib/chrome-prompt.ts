@@ -1,7 +1,7 @@
 import type { AIPrompt, AIPromptCallbackAnswer, AIPromptEvent } from "survey-core/ai";
-import { conversationText, fromTextAnswer, instructionsText, toolsText } from "./raw-prompt.ts";
+import { conversationText, fromTextAnswer, instructionsText, toolsText } from "./prompt-text.ts";
 
-// The Chrome variant of the local assembly (Prompt: Chrome, ?local=1): the browser built the prompt, and Chrome's
+// The Chrome variant of the local assembly (Prompt: Chrome, ?prompt=chrome): the browser built the prompt, and Chrome's
 // built-in model answers it - the Prompt API's LanguageModel, Gemini Nano on the device (desktop Chrome 148+, the
 // hardware of developer.chrome.com/docs/ai/prompt-api): no model endpoint, no key, nothing leaves the device. The
 // Prompt API's own tool use is not stable, so the tools are text in the system prompt and the answer is JSON held to a
@@ -32,8 +32,8 @@ export type ChromeModelStatus = ChromeAvailability | "absent";
 export const absentText = "This browser has no built-in model (Chrome's Prompt API, desktop Chrome 148 or later): use Server or Raw.";
 export const unavailableText = "Chrome's built-in model is unavailable on this device (its hardware or free disk space): use Server or Raw.";
 const notReadyText = "Chrome's built-in model is not downloaded yet: choose Chrome in the Prompt bar to download it.";
-const tooLargeText = (tokens: number, window: number): string =>
-  `The prompt takes ${tokens} tokens; the built-in model takes ${window}. Use Server for this request.`;
+const tooLargeText = (tokens: number, windowSize: number): string =>
+  `The prompt takes ${tokens} tokens; the built-in model takes ${windowSize}. Use Server for this request.`;
 
 const languageModel = (): ChromeLanguageModel | undefined => (globalThis as any).LanguageModel;
 // the same options for availability() and create(): the prompts of the bundles are English
@@ -156,16 +156,16 @@ export async function sendPromptToChromeModel(options: AIPromptEvent): Promise<v
     const prompt = toChromePrompt(options.prompt);
     opened = await openSession(api, prompt.system, signal);
     const session = opened.session;
-    const window = session.contextWindow ?? session.inputQuota;
+    const windowSize = session.contextWindow ?? session.inputQuota;
     const used = session.contextUsage ?? session.inputUsage ?? 0;
     const measure = session.measureContextUsage || session.measureInputUsage;
     // the schema is not sent as text: the tools are in the system prompt already
     const ask = async (schema: object): Promise<string | AIPromptCallbackAnswer> => {
       const constraint: ChromePromptOptions = { responseConstraint: schema, omitResponseConstraintInput: true };
-      if (window !== undefined && !!measure) {
+      if (windowSize !== undefined && !!measure) {
         const tokens = used + await measure.call(session, prompt.text, constraint);
-        console.log(`[chrome] ${options.contextType}: ${tokens} / ${window} tokens`);
-        if (tokens > window) return { error: tooLargeText(tokens, window) };
+        console.log(`[chrome] ${options.contextType}: ${tokens} / ${windowSize} tokens`);
+        if (tokens > windowSize) return { error: tooLargeText(tokens, windowSize) };
       }
       return session.prompt(prompt.text, { ...constraint, signal });
     };
